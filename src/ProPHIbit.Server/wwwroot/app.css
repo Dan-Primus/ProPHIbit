@@ -11,7 +11,10 @@ button.primary { background: var(--cobalt); color: #fff; }
 button.plain { border: 0; background: none; padding: 0; text-decoration: underline; }
 button:disabled { opacity: 0.6; cursor: wait; }
 :focus-visible { outline: 3px solid var(--magenta); outline-offset: 2px; }
-.brand { display: flex; align-items: center; gap: 9px; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+.brand { display: grid; gap: 2px; justify-items: start; font-size: 14px; font-weight: 600; color: var(--slate); }
+.brand img { display: block; width: 100%; max-width: 160px; }
+#sign-in .brand { font-size: 17px; }
+#sign-in .brand img { max-width: 240px; }
 .quiet { color: var(--slate); }
 .message:empty { display: none; }
 .message { padding: 14px 10px; }

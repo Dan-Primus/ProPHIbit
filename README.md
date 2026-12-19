@@ -1,5 +1,7 @@
 # ProPHIbit
 
+*Prohibit loss of PHI*
+
 Keeps PHI out of Claude Code. See [docs/architecture.md](docs/architecture.md) for the design.
 
 **Status:** the server, plugin, log viewer, dashboard and rules page work in the lab. Use made-up data only. See the known gaps in the design before considering real PHI.

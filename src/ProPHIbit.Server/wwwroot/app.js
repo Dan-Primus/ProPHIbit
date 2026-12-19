@@ -14,9 +14,9 @@ const AUDIT = {
   record_opened: 'Opened a check', original_revealed: 'Revealed an original', audit_viewed: 'Viewed the audit trail',
   site_user_saved: 'Saved a website account', site_user_disabled: 'Disabled a website account',
   user_token_issued: 'Issued a plugin token', user_disabled: 'Disabled a plugin user',
-  setting_changed: 'Changed a setting', retention_purge: 'Deleted expired data'
+  dashboard_viewed: 'Viewed the dashboard', setting_changed: 'Changed a setting', retention_purge: 'Deleted expired data'
 };
-let me = null, logQuery = null, auditQuery = null, lastLog = null, lastAudit = null, opened = 0, revealTimer, idleTimer;
+let me = null, logQuery = null, auditQuery = null, lastLog = null, lastAudit = null, opened = 0, selected = null, openNext = null, dashTicket = 0, revealTimer, idleTimer;
 
 // All data goes in as text nodes, never as HTML.
 const el = (tag, props = {}, ...children) => {
@@ -55,8 +55,10 @@ function showSignIn(message) {
   clearTimeout(idleTimer);
   clearDetail();
   // Nothing from the log stays in the page after the session ends.
-  for (const id of ['log-rows', 'audit-rows', 'log-total']) $(id).replaceChildren();
-  $('log-filters').reset(); $('audit-filters').reset();
+  dashTicket++; openNext = null;
+  for (const id of ['log-rows', 'audit-rows', 'log-total', 'log-updated', 'dash-summary', 'dash-bars', 'dash-table', 'dash-facts', 'dash-types', 'dash-sources', 'dash-close', 'user', 'dash-user']) $(id).replaceChildren();
+  $('log-filters').reset(); $('audit-filters').reset(); $('dash-filters').reset();
+  $('dash-title').textContent = 'Dashboard'; $('log-title').textContent = 'Log'; $('dash-mode').hidden = true; hideTip();
   $('site').hidden = true; $('sign-in').hidden = false;
   $('sign-in-message').textContent = message;
   $('name').focus();
@@ -67,12 +69,12 @@ async function start(user) {
   $('sign-in').hidden = true; $('site').hidden = false;
   $('who-name').textContent = me.name;
   $('who-roles').textContent = me.roles.map(r => r[0].toUpperCase() + r.slice(1)).join(', ');
-  $('nav-log').hidden = !me.can_read_log; $('nav-audit').hidden = !me.can_read_audit;
+  $('nav-log').hidden = $('nav-dashboard').hidden = !me.can_read_log; $('dash-user-box').hidden = !me.can_reveal; $('nav-audit').hidden = !me.can_read_audit;
   for (const name of ['log', 'audit']) syncDates(name);
   resetIdle();
   if (me.can_read_log) {
     const users = await call('log/users');
-    $('user').replaceChildren(el('option', { value: '' }, 'All users'), ...users.map(u => el('option', { value: u }, u)));
+    for (const id of ['user', 'dash-user']) $(id).replaceChildren(el('option', { value: '' }, 'All users'), ...users.map(u => el('option', { value: u }, u)));
   }
   route();
 }
@@ -106,11 +108,16 @@ for (const type of ['click', 'keydown']) addEventListener(type, resetIdle);
 
 function route() {
   if (!me) return;
-  const audit = me.can_read_audit && (location.hash === '#audit' || !me.can_read_log);
-  clearDetail();
-  $('log').hidden = audit; $('audit').hidden = !audit;
-  $('nav-log').toggleAttribute('aria-current', !audit); $('nav-audit').toggleAttribute('aria-current', audit);
-  if (audit) loadAudit(); else loadLog();
+  const pages = { ...(me.can_read_log && { dashboard: loadDashboard, log: loadLog }), ...(me.can_read_audit && { audit: loadAudit }) };
+  const page = location.hash.slice(1) in pages ? location.hash.slice(1) : Object.keys(pages)[0];
+  clearDetail(); hideTip();
+  for (const name of ['dashboard', 'log', 'audit']) {
+    $(name).hidden = name !== page;
+    if (name === page) $(`nav-${name}`).setAttribute('aria-current', 'page'); else $(`nav-${name}`).removeAttribute('aria-current');
+  }
+  pages[page]?.();
+  if (page === 'log' && openNext) openCheck(openNext);
+  openNext = null;
 }
 addEventListener('hashchange', route);
 
@@ -138,20 +145,24 @@ function period(name) {
 
 // Log
 
-async function loadLog(older) {
+// A refresh keeps the rows and the open check on screen until the new rows arrive.
+async function loadLog({ older = false, refresh = false } = {}) {
   const message = $('log-message'), button = $('log-older');
   if (!older) {
     logQuery = { ...period('log'), text: $('text').value, user: $('user').value, action: $('action').value, event: $('event').value };
-    lastLog = null;
-    clearDetail();
-    $('log-rows').replaceChildren();
-    $('log-title').textContent = 'Log'; $('log-total').textContent = '';
+    if (!refresh) {
+      lastLog = null;
+      clearDetail();
+      $('log-rows').replaceChildren();
+      $('log-title').textContent = 'Log'; $('log-total').textContent = $('log-updated').textContent = '';
+    }
   }
   button.hidden = true;
-  message.textContent = 'Loading…';
+  $('log-refresh').disabled = refresh;
+  if (!refresh) message.textContent = 'Loading…';
   const query = logQuery;
   try {
-    const data = await call('log/search', { ...query, ...(lastLog && { before_at: lastLog.at, before_id: lastLog.check_id }) });
+    const data = await call('log/search', { ...query, ...(older && lastLog && { before_at: lastLog.at, before_id: lastLog.check_id }) });
     if (query !== logQuery) return; // a newer search replaced this one
     const count = name => data.counts[name] ?? 0;
     const name = { 0: ' today', 1: ' yesterday', 6: ' in 7 days', 29: ' in 30 days' }[$('log-period').value] ?? '';
@@ -160,11 +171,12 @@ async function loadLog(older) {
     $('log-total').textContent = `${total.toLocaleString()} checks, ${count('allowed').toLocaleString()} allowed`
       + (count('would_mask') + count('would_block') ? `, ${count('would_mask').toLocaleString()} would be masked, ${count('would_block').toLocaleString()} would be blocked` : '')
       + (count('error') ? `, ${count('error').toLocaleString()} failed` : '');
-    $('log-rows').append(...data.rows.map(logRow));
-    lastLog = data.rows.at(-1) ?? lastLog;
+    if (older) $('log-rows').append(...data.rows.map(logRow)); else $('log-rows').replaceChildren(...data.rows.map(logRow));
+    lastLog = data.rows.at(-1) ?? (older ? lastLog : null);
+    $('log-updated').textContent = `(updated ${new Date().toLocaleTimeString([], { hour12: false })})`;
     button.hidden = !data.has_more;
     message.textContent = $('log-rows').children.length ? '' : 'No checks match. Try other dates or fewer filters.';
-  } catch (error) { if (query === logQuery) message.textContent = error.message; }
+  } catch (error) { if (query === logQuery) message.textContent = error.message; } finally { if (query === logQuery) $('log-refresh').disabled = false; }
 }
 
 function logRow(check) {
@@ -173,21 +185,25 @@ function logRow(check) {
     el('td', {}, chip(check.action)),
     el('td', { className: 'wide' }, ...(check.preview === null ? [el('span', { className: 'quiet' }, 'Text not stored')] : withMarks(check.preview))),
     el('td', { className: 'number' }, String(check.found)));
-  row.addEventListener('click', () => openCheck(check.check_id, row));
+  if (check.check_id === selected) row.setAttribute('aria-selected', 'true');
+  row.dataset.id = check.check_id;
+  row.addEventListener('click', () => openCheck(check.check_id));
   return row;
 }
 
 function clearDetail() {
   opened++;
+  selected = null;
   clearTimeout(revealTimer);
   $('detail').replaceChildren(el('p', { className: 'quiet' }, 'Select a check to see its details.'));
   for (const row of $('log-rows').children) row.removeAttribute('aria-selected');
 }
 
-async function openCheck(id, row) {
+async function openCheck(id) {
   clearDetail();
   const ticket = opened;
-  row.setAttribute('aria-selected', 'true');
+  selected = id;
+  for (const row of $('log-rows').children) if (row.dataset.id === id) row.setAttribute('aria-selected', 'true');
   let check;
   try { check = await call(`log/checks/${id}`); }
   catch (error) { if (ticket === opened) $('detail').replaceChildren(el('p', {}, error.message)); return; }
@@ -247,7 +263,141 @@ function revealForm(check) {
 $('log-filters').addEventListener('submit', e => { e.preventDefault(); loadLog(); });
 for (const id of ['user', 'action', 'event']) $(id).addEventListener('change', () => loadLog());
 $('log-period').addEventListener('change', () => { if ($('log-period').value !== 'pick') loadLog(); });
-$('log-older').addEventListener('click', () => loadLog(true));
+$('log-older').addEventListener('click', () => loadLog({ older: true }));
+$('log-refresh').addEventListener('click', () => loadLog({ refresh: true }));
+
+// Dashboard
+
+const SOURCES = { UserPromptSubmit: 'Prompts', SlashCommand: 'Commands', Attachment: 'Attachments', Media: 'Images and documents' };
+const number = n => Math.round(n).toLocaleString();
+let bars = [], tipAt = -1;
+
+// Bars start at local midnight (or on the hour for Today), so days are right across clock changes.
+function edges() {
+  const days = Number($('dash-period').value), now = new Date(), list = [];
+  for (let i = 0; i <= (days === 1 ? 24 : days); i++)
+    list.push(days === 1 ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), i) : new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1 + i));
+  return list.filter((d, i) => !i || d > list[i - 1]); // an hour is skipped when clocks go forward
+}
+
+async function loadDashboard() {
+  const ticket = ++dashTicket, at = edges(), hourly = $('dash-period').value === '1', parts = document.querySelectorAll('.dash-data');
+  $('dash-refresh').disabled = true;
+  for (const part of parts) part.classList.add('loading');
+  try {
+    const { data, cutoffs, log_only, detecting } = await call('dashboard', { edges: at, user: $('dash-user').value });
+    if (ticket !== dashTicket) return;
+    hideTip();
+    $('dash-mode').hidden = !log_only;
+    bars = at.slice(0, -1).map(from => ({
+      from, total: 0, n: {},
+      name: hourly ? from.toLocaleTimeString([], { hour: 'numeric' }) : from.toLocaleDateString([], at.length <= 8 ? { weekday: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' })
+    }));
+    for (const { bar, action, count } of data.bars) { bars[bar].n[action] = count; bars[bar].total += count; }
+    for (const bar of bars) {
+      const n = name => bar.n[name] ?? 0;
+      Object.assign(bar, { masked: n('masked'), passed: n('would_mask'), blocked: n('blocked'), failed: n('error'), wouldBlock: n('would_block') });
+      bar.found = bar.masked + bar.passed;
+    }
+    const sum = key => bars.reduce((total, bar) => total + bar[key], 0);
+    drawSummary(sum);
+    drawBars(hourly);
+    const fact = (name, value, bad) => el('div', {}, el('dt', {}, name), el('dd', { className: bad ? 'bad' : '' }, value));
+    const ms = value => value === null ? 'No checks' : value < 1000 ? `${number(value)} ms` : `${(value / 1000).toFixed(1)} s`;
+    $('dash-facts').replaceChildren(fact('Detection now', detecting ? 'Working' : 'Not responding', !detecting), fact('Typical check', ms(data.typical_ms)),
+      fact('Slowest 5% take over', ms(data.slow_ms)), fact('Failed checks', number(sum('failed')), sum('failed') > 0));
+    drawRows($('dash-types'), data.types.map(t => [label(t.name), t.count]));
+    drawRows($('dash-sources'), data.sources.map(s => [SOURCES[s.name] ?? s.name, s.count]));
+    $('dash-close').replaceChildren(...data.close_calls.map(c => {
+      const open = el('button', { type: 'button' }, 'Open');
+      open.setAttribute('aria-label', `Open the check from ${when(c.at)}`);
+      open.addEventListener('click', () => { openNext = c.check_id; location.hash = '#log'; });
+      return el('tr', {}, el('td', {}, when(c.at)), el('td', {}, label(c.type)), el('td', {}, source(c)), el('td', {}, c.score.toFixed(2)),
+        el('td', {}, cutoffs[c.type].toFixed(2)), el('td', {}, chip(c.action)), el('td', {}, open));
+    }));
+    $('dash-close-none').hidden = data.close_calls.length > 0;
+    $('dash-message').textContent = `Updated ${new Date().toLocaleTimeString([], { hour12: false })}`;
+  } catch (error) { if (ticket === dashTicket) $('dash-message').textContent = error.message && `${error.message} Any figures shown are from before.`; }
+  finally {
+    if (ticket === dashTicket) { $('dash-refresh').disabled = false; for (const part of parts) part.classList.remove('loading'); }
+  }
+}
+
+function drawSummary(sum) {
+  const total = sum('total'), found = sum('found'), share = found / total, passed = sum('passed');
+  $('dash-title').textContent = !total ? 'No checks in this period' : !found ? 'No PHI found'
+    : share > 0.4 ? `${Math.round(share * 100)}% of checks had PHI` : `1 in ${number(1 / share)} checks had PHI`;
+  const text = [];
+  if (total) text.push(`${number(found)} of ${number(total)} checks had PHI.`);
+  if (sum('masked')) text.push(`${number(sum('masked'))} ${sum('masked') === 1 ? 'was' : 'were'} masked before Claude saw ${sum('masked') === 1 ? 'it' : 'them'}.`);
+  if (sum('blocked')) text.push(`Another ${number(sum('blocked'))} ${sum('blocked') === 1 ? 'was' : 'were'} blocked.`);
+  const logOnly = [...(passed ? [`${number(passed)} reached Claude unmasked`] : []), ...(sum('wouldBlock') ? [`${number(sum('wouldBlock'))} would have been blocked`] : [])];
+  if (logOnly.length) text.push(`In log-only mode, ${logOnly.join(' and ')}.`);
+  $('dash-summary').textContent = text.join(' ');
+}
+
+function drawBars(hourly) {
+  const max = Math.max(1, ...bars.map(b => b.total)), few = bars.length <= 8, every = Math.ceil(bars.length / 8);
+  const tallest = bars.findIndex(b => b.total === max);
+  $('dash-unit').textContent = hourly ? 'Checks per hour' : 'Checks per day';
+  $('dash-bars').replaceChildren(...bars.map((bar, i) => {
+    const part = (count, name) => {
+      const node = el('i', { className: name });
+      node.style.height = `${Math.max(2, count / max * 250)}px`;
+      return node;
+    };
+    return el('div', { className: 'bar' }, ...(bar.total && (few || i === tallest) ? [el('b', {}, number(bar.total))] : []),
+      ...(bar.total > bar.found ? [part(bar.total - bar.found, 'rest')] : []), ...(bar.found ? [part(bar.found, 'found')] : []),
+      ...(few || i % every === 0 ? [el('span', {}, bar.name)] : []));
+  }));
+  $('dash-table').replaceChildren(...bars.map(b => el('tr', {}, el('td', {}, b.name), ...[b.total, b.found, b.blocked, b.failed].map(n => el('td', { className: 'number' }, number(n))))));
+}
+
+function drawRows(box, rows) {
+  const shown = rows.length > 8 ? [...rows.slice(0, 7), ['Other', rows.slice(7).reduce((total, r) => total + r[1], 0)]] : rows;
+  const max = Math.max(1, ...shown.map(r => r[1]));
+  box.replaceChildren(...shown.map(([name, count]) => {
+    const fill = el('i');
+    fill.style.width = `${count / max * 100}%`;
+    return el('div', { className: 'row' }, el('span', { title: name }, name), el('div', {}, fill), el('b', {}, number(count)));
+  }));
+  if (!rows.length) box.append(el('p', { className: 'quiet' }, 'Nothing found in this period.'));
+}
+
+function hideTip() {
+  $('dash-bars').children[tipAt]?.classList.remove('on');
+  tipAt = -1;
+  $('dash-tip').hidden = true;
+}
+function showTip(i) {
+  if (i === tipAt || !bars[i]) return;
+  hideTip();
+  tipAt = i;
+  const bar = bars[i], node = $('dash-bars').children[i], tip = $('dash-tip');
+  const line = (name, count) => el('div', {}, el('span', {}, name), el('b', {}, number(count)));
+  node.classList.add('on');
+  tip.replaceChildren(el('div', {}, bar.name), line('Checks', bar.total), line('PHI found', bar.found), ...[['Masked', bar.masked], ['Passed, log only', bar.passed], ['Blocked', bar.blocked],
+    ['Would block', bar.wouldBlock], ['Failed', bar.failed]].filter(r => r[1]).map(r => line(...r)));
+  tip.hidden = false;
+  // Beside the bar, on whichever side has room.
+  const right = node.offsetLeft + node.offsetWidth + 6;
+  tip.style.left = `${Math.max(0, right + tip.offsetWidth <= $('dash-plot').clientWidth ? right : node.offsetLeft - tip.offsetWidth - 6)}px`;
+}
+$('dash-bars').addEventListener('pointermove', e => {
+  const box = $('dash-bars').getBoundingClientRect();
+  showTip(Math.min(bars.length - 1, Math.max(0, Math.floor((e.clientX - box.left) / box.width * bars.length))));
+});
+$('dash-bars').addEventListener('pointerleave', hideTip);
+$('dash-plot').addEventListener('blur', hideTip);
+$('dash-plot').addEventListener('keydown', e => {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (e.key === 'Escape') hideTip();
+  if (!step || !bars.length) return;
+  e.preventDefault();
+  showTip(tipAt < 0 ? (step > 0 ? 0 : bars.length - 1) : Math.min(bars.length - 1, Math.max(0, tipAt + step)));
+});
+$('dash-filters').addEventListener('submit', e => { e.preventDefault(); loadDashboard(); });
+for (const id of ['dash-period', 'dash-user']) $(id).addEventListener('change', loadDashboard);
 
 // Audit trail
 

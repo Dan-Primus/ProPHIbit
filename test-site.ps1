@@ -4,7 +4,7 @@
 param([string]$Url = 'http://127.0.0.1:5080')
 $script:failed = 0
 $id = [Guid]::NewGuid().ToString('N').Substring(0, 8)
-$names = @{ viewer = "test-viewer-$id"; investigator = "test-investigator-$id"; administrator = "test-administrator-$id"; plugin = "test-plugin-$id" }
+$names = @{ viewer = "test-viewer-$id"; investigator = "test-investigator-$id"; administrator = "test-administrator-$id"; plugin = "test-plugin-$id"; marker = "test-marker-$id" }
 
 function Invoke-Server { docker compose exec -T api dotnet ProPHIbit.Server.dll @args }
 
@@ -46,7 +46,15 @@ try {
     foreach ($role in 'viewer', 'investigator', 'administrator') { $passwords[$role] = Invoke-Server add-site-user $names[$role] $role }
 
     # A check to look at
-    $word = "zebra$id"
+    # Detection sometimes takes a random word for a name, so pick one it leaves alone. A separate user keeps the counts below exact.
+    $markerToken = Invoke-Server add-user $names.marker
+    foreach ($try in 1..30) {
+        $word = "zebra$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
+        $kept = foreach ($text in "$word Patient John Smith, phone 212-555-0147", "$word Patient John Smith") {
+            (Invoke-Site 'v1/check' @{ event = 'UserPromptSubmit'; content = $text } $null @{ Authorization = "Bearer $markerToken" }).Data.masked_content.StartsWith("$word ")
+        }
+        if ($kept -notcontains $false) { break }
+    }
     $check = Invoke-Site 'v1/check' @{ event = 'UserPromptSubmit'; content = "$word Patient John Smith, phone 212-555-0147" } $null @{ Authorization = "Bearer $token" }
     $checkId = $check.Data.check_id
     Test-That 'sample check was masked' ($check.Data.action -eq 'mask') $check
@@ -69,11 +77,11 @@ try {
     $bare = New-Object Microsoft.PowerShell.Commands.WebRequestSession
     $bare.Cookies.Add($viewer.Session.Cookies.GetCookies($Url))
     Test-That 'a call without the page header is refused' ((Invoke-Site 'site/me' $null $bare @{}).Status -eq 400)
-    $r = Invoke-Site 'site/log/search' @{ text = $word } $viewer.Session
+    $r = Invoke-Site 'site/log/search' @{ text = $word; user = $names.plugin } $viewer.Session
     Test-That 'finds the check' (@($r.Data.rows).Count -eq 1 -and $r.Data.rows[0].check_id -eq $checkId -and $r.Data.rows[0].found -eq 2) $r
     Test-That 'search shows no PHI' ($r.Data.rows[0].preview -and $r.Data.rows[0].preview -notmatch 'Smith|0147') $r
     Test-That 'responses are not stored by the browser' ("$($r.Headers['Cache-Control'])" -eq 'no-store')
-    Test-That '% is an ordinary character' (@((Invoke-Site 'site/log/search' @{ text = "zebra%$($id.Substring(4))" } $viewer.Session).Data.rows).Count -eq 0)
+    Test-That '% is an ordinary character' (@((Invoke-Site 'site/log/search' @{ text = "zebra%$($word.Substring(9))" } $viewer.Session).Data.rows).Count -eq 0)
     $r = Invoke-Site "site/log/checks/$checkId" $null $viewer.Session
     Test-That 'opens the check, masked' ($r.Status -eq 200 -and $r.Data.masked_content -match '<PERSON>' -and $r.Data.masked_content -notmatch 'Smith|0147') $r
     Test-That 'cannot reveal' ((Invoke-Site "site/log/checks/$checkId/reveal" @{ reason = 'a long enough reason' } $viewer.Session).Status -eq 403)
@@ -93,8 +101,26 @@ try {
     $null = Invoke-Server set-setting log_only 0
     $r = Invoke-Site "site/log/checks/$($r.Data.check_id)" $null $viewer.Session
     Test-That 'the log says it would be masked, without PHI' ($r.Data.action -eq 'would_mask' -and $r.Data.log_only -and $r.Data.masked_content -notmatch 'Smith') $r
-    $r = Invoke-Site 'site/log/search' @{ action = 'would_mask'; text = $word } $viewer.Session
+    $r = Invoke-Site 'site/log/search' @{ action = 'would_mask'; text = $word; user = $names.plugin } $viewer.Session
     Test-That 'and can be filtered' (@($r.Data.rows).Count -eq 1) $r
+
+    Write-Host 'Dashboard'
+    $now = [DateTime]::UtcNow
+    $edges = @($now.AddDays(-1).ToString('o'), $now.AddMinutes(-30).ToString('o'), $now.AddMinutes(5).ToString('o'))
+    Test-That 'is refused without signing in' ((Invoke-Site 'site/dashboard' @{ edges = $edges }).Status -eq 401)
+    $r = Invoke-Site 'site/dashboard' @{ edges = $edges } $viewer.Session
+    Test-That 'a viewer sees totals' ($r.Status -eq 200 -and $r.Data.data.bars -and $r.Data.cutoffs.PERSON -and $r.Data.detecting) $r
+    Test-That 'it holds no text from checks' (($r.Data | ConvertTo-Json -Depth 8) -notmatch "$word|Patient John|<PERSON>")
+    Test-That 'a viewer cannot pick a person' ((Invoke-Site 'site/dashboard' @{ edges = $edges; user = $names.plugin } $viewer.Session).Status -eq 403)
+    $r = (Invoke-Site 'site/dashboard' @{ edges = $edges; user = $names.plugin } $investigator.Session).Data.data
+    # This run made one masked check and one in log-only mode: two names and a phone number.
+    $recent = @{}; $r.bars | Where-Object { $_.bar -eq 1 } | ForEach-Object { $recent[$_.action] = $_.count }
+    Test-That 'checks are counted in the right bar' ($recent.masked -eq 1 -and $recent.would_mask -eq 1 -and @($r.bars | Where-Object { $_.bar -eq 0 }).Count -eq 0) $r
+    Test-That 'findings are counted by type' (($r.types | Where-Object { $_.name -eq 'PERSON' }).count -eq 2 -and ($r.types | Where-Object { $_.name -eq 'PHONE_NUMBER' }).count -eq 1) $r
+    Test-That 'checks are counted by source' (($r.sources | Where-Object { $_.name -eq 'UserPromptSubmit' }).count -eq 2 -and $r.typical_ms -gt 0) $r
+    foreach ($bad in @(, $edges[0]), @($edges[1], $edges[0]), @(1..101 | ForEach-Object { $now.AddMinutes($_).ToString('o') })) {
+        Test-That 'a bad period is refused' ((Invoke-Site 'site/dashboard' @{ edges = @($bad) } $viewer.Session).Status -eq 400)
+    }
 
     Write-Host 'Paging'
     1..55 | ForEach-Object { $null = Invoke-Site 'v1/check' @{ event = 'PreToolUse'; content = "page$id $_" } $null @{ Authorization = "Bearer $token" } }
@@ -107,9 +133,10 @@ try {
     Write-Host 'Administrator'
     $admin = Connect-Site $names.administrator $passwords.administrator
     Test-That 'cannot search the log' ((Invoke-Site 'site/log/search' @{} $admin.Session).Status -eq 403)
+    Test-That 'cannot see the dashboard' ((Invoke-Site 'site/dashboard' @{ edges = $edges } $admin.Session).Status -eq 403)
     Test-That 'cannot open a check' ((Invoke-Site "site/log/checks/$checkId" $null $admin.Session).Status -eq 403)
     $audit = (Invoke-Site 'site/audit' @{} $admin.Session).Data.rows
-    foreach ($expected in @($names.viewer, 'sign_in_failed'), @($names.viewer, 'signed_in'), @($names.viewer, 'log_searched'), @($names.viewer, 'record_opened'), @($names.investigator, 'original_revealed')) {
+    foreach ($expected in @($names.viewer, 'sign_in_failed'), @($names.viewer, 'signed_in'), @($names.viewer, 'log_searched'), @($names.viewer, 'record_opened'), @($names.viewer, 'dashboard_viewed'), @($names.investigator, 'original_revealed')) {
         Test-That "audit trail has $($expected[1])" (@($audit | Where-Object { $_.actor -eq $expected[0] -and $_.action -eq $expected[1] }).Count -ge 1)
     }
     $reveal = $audit | Where-Object { $_.actor -eq $names.investigator -and $_.action -eq 'original_revealed' }
@@ -129,6 +156,7 @@ try {
     $null = Invoke-Server set-setting log_only $logOnly
     foreach ($role in 'viewer', 'investigator', 'administrator') { $null = Invoke-Server disable-site-user $names[$role] }
     $null = Invoke-Server disable-user $names.plugin
+    $null = Invoke-Server disable-user $names.marker
     Pop-Location
 }
 if ($script:failed) { Write-Host "$script:failed failed" -ForegroundColor Red; exit 1 }

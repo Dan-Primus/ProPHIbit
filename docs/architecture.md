@@ -1,6 +1,6 @@
 # ProPHIbit: proposed architecture
 
-Status: draft, 2026-12-18. Built and tested in the lab: the server (except legal holds), the plugin, and the log viewer with its audit trail page. The dashboard and rule management are design only.
+Status: draft, 2026-12-18. Built and tested in the lab: the server (except legal holds), the plugin, and the website with its log viewer, dashboard and audit trail. Rule management is design only.
 
 ## Goal
 
@@ -161,7 +161,7 @@ Viewing is through a web page on the server, never by direct database access.
 | **Rule manager** | Edit, test and publish detection rules. Cannot see log content. |
 | **Administrator** | Read the audit trail. Change flags, retention and roles. Cannot see log content by default. |
 
-The audit trail records every search, record opened, original revealed (with its reason), export, purge, legal hold, and change to rules, flags, retention or roles. It is append-only: no role can edit or delete entries through ProPHIbit. The entry is written before the data is shown, so if auditing fails, nothing is displayed.
+The audit trail records every search, dashboard view, record opened, original revealed (with its reason), export, purge, legal hold, and change to rules, flags, retention or roles. It is append-only: no role can edit or delete entries through ProPHIbit. The entry is written before the data is shown, so if auditing fails, nothing is displayed.
 
 A database administrator could still bypass the page. At work, send a copy of the audit trail to a separate system they don't control.
 
@@ -189,13 +189,15 @@ Alternatives considered:
 
 Design rules:
 - The application encrypts originals before saving them, with keys held outside the database, so a database administrator or stolen backup can't reveal them. This means **originals can't be searched**. Search runs on masked content and check details.
-- Dashboards and Power BI read from views with counts and check details only, never prompt content.
+- The dashboard reads counts and check details only, never prompt content. Give Power BI views with the same limits.
 - The audit trail goes in its own database. SQL Server's append-only ledger tables would make tampering evident, but they don't allow deleting rows, which conflicts with a retention period. Test this before choosing them.
 - Use a free Developer edition in the lab. It isn't licensed for production, so work needs a licensed edition.
 
 ### Dashboard
 
-First version: checks per day by action, findings by type, most-affected tools, detections close to the threshold, response time and errors. Figures by user need the Investigator role, because they can be read as monitoring staff.
+**Built:** checks over time, findings by type, where they came from, close calls, response time and failed checks. It says when log-only mode is on, and counts PHI that reached Claude apart from PHI that was masked. Figures for one user need the Investigator role, because they can be read as monitoring staff. Each view is recorded in the audit trail.
+
+Close calls are findings less than 0.05 above their cutoff under the current rules. Findings just below a cutoff would show possible misses, but the server doesn't record those yet.
 
 ## Managing detection rules
 
@@ -271,8 +273,8 @@ Both run the same server and plugin. Only `server_url`, the token and the server
 
 1. **Server:** API with `/v1/check`, Presidio, the log, feature flags and retention, run with Docker Compose.
 2. **Plugin:** prompts, tool results, files and placeholder protection.
-3. **Log viewer (built):** sign-in, roles and the audit trail. Must exist before any real PHI is logged.
-4. **Rule management and dashboard:** rule editor, versions and test set, starting with record number and member ID rules. Until then, rules live in a versioned file on the server.
+3. **Log viewer and dashboard (built):** sign-in, roles and the audit trail. Must exist before any real PHI is logged.
+4. **Rule management:** rule editor, versions and test set, starting with record number and member ID rules. Until then, rules live in a versioned file on the server.
 5. **Work readiness:** company sign-in, managed rollout, approved retention periods, audit copy.
 
 ## Decisions

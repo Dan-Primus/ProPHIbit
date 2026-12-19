@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using System.Data;
 using System.Security.Cryptography;
 using System.Text;
@@ -47,6 +49,24 @@ public sealed class LogDetail
     public DateTime? OriginalExpiresAt { get; init; }
     public IReadOnlyList<FoundType> Findings { get; set; } = [];
 }
+
+public sealed record BarCount(int Bar, string Action, int Count);
+public sealed record NamedCount(string Name, int Count);
+
+public sealed class CloseCall
+{
+    public Guid CheckId { get; init; }
+    public DateTime At { get; init; }
+    public string Event { get; init; } = "";
+    public string? ToolName { get; init; }
+    public string Action { get; init; } = "";
+    public string Type { get; init; } = "";
+    public double Score { get; init; }
+}
+
+/// <summary>Counts and timings only. No text from any check.</summary>
+public sealed record Dashboard(IReadOnlyList<BarCount> Bars, IReadOnlyList<NamedCount> Types, IReadOnlyList<NamedCount> Sources,
+    double? TypicalMs, double? SlowMs, IReadOnlyList<CloseCall> CloseCalls);
 
 public sealed record FoundType(string Type, int Count, double MinScore, double MaxScore);
 
@@ -209,6 +229,52 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
         var data = await db.QuerySingleOrDefaultAsync<byte[]>(new CommandDefinition(
             "SELECT Content FROM dbo.Originals WHERE CheckId = @id", new { id }, cancellationToken: ct));
         return data is null ? null : cipher.Decrypt(id, data);
+    }
+
+    // Dashboard
+
+    /// <param name="edges">Where each bar of the chart starts, then where the last one ends.</param>
+    public async Task<Dashboard> GetDashboardAsync(DateTimeOffset[] edges, string? user, Policy policy, CancellationToken ct)
+    {
+        static string Sql(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
+        await using var db = new SqlConnection(_log);
+        await using var results = await db.QueryMultipleAsync(new CommandDefinition("""
+            SELECT b.i AS Bar, c.Action, COUNT(*) AS Count
+            FROM OPENJSON(@bars) WITH (i int, s datetime2(3), e datetime2(3)) b JOIN dbo.Checks c ON c.At >= b.s AND c.At < b.e
+            WHERE @user IS NULL OR c.UserName = @user GROUP BY b.i, c.Action;
+
+            SELECT f.Type AS Name, COUNT(*) AS Count FROM dbo.Findings f JOIN dbo.Checks c ON c.CheckId = f.CheckId
+            WHERE c.At >= @from AND c.At < @to AND (@user IS NULL OR c.UserName = @user) GROUP BY f.Type ORDER BY COUNT(*) DESC, f.Type;
+
+            SELECT s.Name, COUNT(*) AS Count
+            FROM dbo.Checks c CROSS APPLY (SELECT IIF(c.Event IN ('PostToolUse', 'PreToolUse'), ISNULL(NULLIF(c.ToolName, ''), 'Unnamed tool'), c.Event) AS Name) s
+            WHERE c.At >= @from AND c.At < @to AND (@user IS NULL OR c.UserName = @user) AND c.Action IN ('masked', 'would_mask')
+            GROUP BY s.Name ORDER BY COUNT(*) DESC, s.Name;
+
+            -- Tool calls and images never go to Presidio, so they would make checks look faster than they are.
+            SELECT DISTINCT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY DurationMs) OVER () AS Typical, PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY DurationMs) OVER () AS Slow
+            FROM dbo.Checks WHERE At >= @from AND At < @to AND (@user IS NULL OR UserName = @user)
+              AND Event NOT IN ('PreToolUse', 'Media') AND Action <> 'error';
+
+            -- Only checks made with the current rules: a cutoff means nothing for an older version's scores.
+            SELECT TOP (10) c.CheckId, c.At, c.Event, c.ToolName, c.Action, f.Type, MIN(f.Score) AS Score
+            FROM dbo.Checks c JOIN dbo.Findings f ON f.CheckId = c.CheckId
+            JOIN OPENJSON(@cutoffs) WITH (t varchar(64), m float) p ON p.t = f.Type COLLATE DATABASE_DEFAULT
+            WHERE c.At >= @from AND c.At < @to AND (@user IS NULL OR c.UserName = @user)
+              AND c.PolicyVersion = @version AND ROUND(f.Score - p.m, 3) < 0.05
+            GROUP BY c.CheckId, c.At, c.Event, c.ToolName, c.Action, f.Type ORDER BY c.At DESC, f.Type
+            OPTION (RECOMPILE);
+            """, new
+        {
+            bars = JsonSerializer.Serialize(edges.Zip(edges.Skip(1), (s, e) => (s, e)).Select((b, i) => new { i, s = Sql(b.s), e = Sql(b.e) })),
+            cutoffs = JsonSerializer.Serialize(policy.Types.Select(t => new { t = t.Key, m = t.Value })),
+            from = edges[0].UtcDateTime, to = edges[^1].UtcDateTime, user, version = policy.Version
+        }, cancellationToken: ct));
+        var bars = (await results.ReadAsync<BarCount>()).AsList();
+        var types = (await results.ReadAsync<NamedCount>()).AsList();
+        var sources = (await results.ReadAsync<NamedCount>()).AsList();
+        var (typical, slow) = await results.ReadSingleOrDefaultAsync<(double?, double?)>();
+        return new Dashboard(bars, types, sources, typical, slow, (await results.ReadAsync<CloseCall>()).AsList());
     }
 
     // Audit trail

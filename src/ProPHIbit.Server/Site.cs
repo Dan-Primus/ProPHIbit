@@ -135,6 +135,23 @@ public static class Site
             return Results.Ok(new { rows, counts, has_more = rows.Count == SiteStore.PageSize });
         });
 
+        signedIn.MapPost("/dashboard", async (DashboardQuery body, HttpContext http, SiteStore reader, Store store, PresidioClient presidio, Policy policy) =>
+        {
+            var viewer = Current(http);
+            var user = Clean(body.User);
+            // Counts for one person can be read as monitoring staff, so they need the Investigator role.
+            if (!viewer.CanReadLog || (user is not null && !viewer.Has(SiteStore.Investigator))) return Results.StatusCode(403);
+            if (body.Edges is not { Length: >= 2 and <= 100 } edges || user?.Length > 128 || edges.Zip(edges.Skip(1)).Any(p => p.First >= p.Second))
+                return Results.BadRequest(new { error = "That period isn't valid." });
+
+            var ct = http.RequestAborted;
+            var data = await reader.GetDashboardAsync(edges, user, policy, ct);
+            var logOnly = (await store.GetSettingsAsync(ct))[Store.LogOnly] == 1;
+            var detecting = await presidio.IsHealthyAsync(ct);
+            await store.AuditAsync(viewer.Name, "dashboard_viewed", Period(edges[0], edges[^1]) + (user is null ? "" : $", user={user}"));
+            return Results.Ok(new { data, cutoffs = policy.Types, log_only = logOnly, detecting });
+        });
+
         log.MapGet("/checks/{id:guid}", async (Guid id, HttpContext http, SiteStore reader, Store store) =>
         {
             var check = await reader.GetCheckAsync(id, http.RequestAborted);
@@ -198,6 +215,7 @@ public static class Site
         $"{(from is { } f ? Time(f) : "start")} to {(to is { } t ? Time(t) : "now")}";
 
     private sealed record SignInRequest(string? Name, string? Password);
+    private sealed record DashboardQuery(DateTimeOffset[]? Edges, string? User);
     private sealed record RevealRequest(string? Reason);
     private sealed record AuditQuery(DateTimeOffset? From, DateTimeOffset? To, long? BeforeId);
 }

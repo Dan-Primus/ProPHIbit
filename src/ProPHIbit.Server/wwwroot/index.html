@@ -28,15 +28,51 @@
   <aside id="menu">
     <div class="brand"><img src="icon.svg" alt="">ProPHIbit</div>
     <nav aria-label="Main">
+      <a href="#dashboard" id="nav-dashboard">Dashboard</a>
       <a href="#log" id="nav-log">Log</a>
       <a href="#audit" id="nav-audit">Audit trail</a>
     </nav>
     <div id="who"><b id="who-name"></b><span id="who-roles"></span><button id="sign-out" class="plain">Sign out</button></div>
   </aside>
 
+  <main id="dashboard" hidden>
+    <section class="band hero">
+      <div class="hero-text">
+        <h1 id="dash-title">Dashboard</h1>
+        <p id="dash-summary"></p>
+        <p id="dash-mode" hidden>Log-only mode is on. PHI is logged, not masked.</p>
+        <form id="dash-filters" class="filters">
+          <div><label for="dash-period">Period</label><select id="dash-period"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></div>
+          <div id="dash-user-box"><label for="dash-user">User</label><select id="dash-user"></select></div>
+          <button id="dash-refresh">Refresh</button>
+        </form>
+        <p id="dash-message" role="status"></p>
+      </div>
+      <div id="dash-chart" class="chart dash-data">
+        <div class="legend"><span id="dash-unit">Checks per day</span><span class="key found">PHI found</span><span class="key rest">Everything else</span></div>
+        <div id="dash-plot" tabindex="0" role="group" aria-label="Checks over time. Use the left and right arrow keys to read each bar."><div id="dash-bars"></div><div id="dash-tip" role="status" hidden></div></div>
+        <details><summary>Show as a table</summary><div class="scroll"><table>
+          <thead><tr><th scope="col">When</th><th scope="col" class="number">Checks</th><th scope="col" class="number">PHI found</th><th scope="col" class="number">Blocked</th><th scope="col" class="number">Failed</th></tr></thead>
+          <tbody id="dash-table"></tbody></table></div></details>
+      </div>
+    </section>
+    <div class="dash-body dash-data">
+      <dl id="dash-facts"></dl>
+      <div class="pair">
+        <section><h2>What was found</h2><div id="dash-types"></div></section>
+        <section><h2>Where it came from</h2><div id="dash-sources"></div><p class="quiet small">Checks with PHI, counted once each</p></section>
+      </div>
+      <section><h2>Close calls to review</h2>
+        <p class="quiet">The latest findings that only just reached the cutoff under the current rules. These are the likeliest false alarms.</p>
+        <div class="scroll"><table><thead><tr><th scope="col">Time</th><th scope="col">Type</th><th scope="col">Source</th><th scope="col">Score</th><th scope="col">Cutoff</th><th scope="col">Action</th><th scope="col"></th></tr></thead><tbody id="dash-close"></tbody></table></div>
+        <p id="dash-close-none" class="message" hidden>No close calls in this period.</p>
+      </section>
+    </div>
+  </main>
+
   <main id="log" hidden>
     <form id="log-filters" class="band">
-      <div class="band-title"><h1 id="log-title">Log</h1><span id="log-total"></span></div>
+      <div class="band-title"><h1 id="log-title">Log</h1><div><span id="log-total"></span> <span id="log-updated" role="status"></span></div></div>
       <div class="filters">
         <div class="grow"><label for="text">Search masked text</label><input id="text" type="search" maxlength="200"></div>
         <div><label for="log-period">Date</label><select id="log-period" class="period"></select></div>
@@ -51,6 +87,7 @@
           <option value="">All sources</option><option value="UserPromptSubmit">Prompts</option><option value="SlashCommand">Commands</option>
           <option value="Attachment">Attachments</option><option value="Media">Images and documents</option><option value="PostToolUse">Tool results</option><option value="PreToolUse">Tool calls</option></select></div>
         <button>Search</button>
+        <button id="log-refresh" type="button">Refresh</button>
       </div>
     </form>
     <div class="columns">

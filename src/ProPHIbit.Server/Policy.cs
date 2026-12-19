@@ -30,7 +30,7 @@ public sealed partial record Policy(
     private const RegexOptions PresidioOptions = RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Singleline;
 
     /// <summary>Types in any published version. Their placeholders can still be in a conversation after a type is switched off.</summary>
-    [JsonIgnore] public IReadOnlyCollection<string> KnownTypes { get => field ?? Types.Keys; init; }
+    [JsonIgnore] public IReadOnlyCollection<string> KnownTypes { get => [.. (field ?? Types.Keys).Union([FhirFinder.Attachment])]; init; }
 
     [JsonIgnore] public IReadOnlyList<string> ActiveTypes => [.. Types.Keys.Except(Off ?? [])];
 

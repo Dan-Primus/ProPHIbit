@@ -217,6 +217,25 @@ Tested on the lab containers, 2026-12-18:
 
 Changing Presidio's language model isn't a per-request setting. Treat it as a server upgrade.
 
+### FHIR JSON
+
+Presidio needs sentence-like text, so it misses most names, dates and IDs in JSON. When content holds FHIR JSON, the server also masks by field (`FhirFinder.cs`) and combines the results with Presidio's.
+
+| Field | Placeholder |
+|---|---|
+| Names, and the `display` of a link to a patient | `<PERSON>` |
+| Street, city and postcode. State and country are left to Presidio. | `<LOCATION>` |
+| Phone and email | `<PHONE_NUMBER>`, `<EMAIL_ADDRESS>` |
+| Identifiers, member and authorization numbers, record IDs and links to them | `<MRN>` |
+| Every date more exact than a year | `<PATIENT_DATE>` |
+| Files held as base64, which can't be checked | `<FHIR_ATTACHMENT>` |
+
+- Masked values are also masked where they repeat in that FHIR content's descriptions and HTML summary.
+- It works on JSON inside a prompt, with line numbers, cut off at the end, or held as a string in other JSON.
+- Providers, insurers, locations and FHIR definitions aren't masked by field. Presidio still checks them, and can mask an NPI or provider name.
+- All IDs get the same placeholder. `Patient/<MRN>` shows the type of record, but not which one if there are several.
+- **Not covered by field:** FHIR XML, a fragment without its `resourceType` (such as a search result or the middle of a file), and typed answers in a questionnaire. Only Presidio checks those.
+
 ### Features
 
 Built:

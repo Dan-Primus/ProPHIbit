@@ -7,8 +7,13 @@ public sealed class PresidioClient(IHttpClientFactory clients, IConfiguration co
 
     private sealed record AnonymizeResult(string Text);
 
-    public async Task<List<Finding>> AnalyzeAsync(Policy policy, string text, CancellationToken ct) =>
-        policy.Filter(await PostAsync<List<Finding>>($"{_analyzer}/analyze", policy.ToAnalyzerRequest(text), ct));
+    /// <summary>Presidio's findings, plus those found by field when the text holds FHIR JSON.</summary>
+    public async Task<List<Finding>> AnalyzeAsync(Policy policy, string text, CancellationToken ct)
+    {
+        var detected = policy.Filter(await PostAsync<List<Finding>>($"{_analyzer}/analyze", policy.ToAnalyzerRequest(text), ct));
+        var active = policy.ActiveTypes.Append(FhirFinder.Attachment).ToHashSet();
+        return FhirFinder.Merge([.. FhirFinder.Find(text).Where(f => active.Contains(f.EntityType))], detected);
+    }
 
     public async Task<string> MaskAsync(string text, IReadOnlyList<Finding> findings, CancellationToken ct) =>
         (await PostAsync<AnonymizeResult>($"{_anonymizer}/anonymize", new { text, analyzer_results = findings }, ct)).Text;

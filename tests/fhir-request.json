@@ -1,0 +1,58 @@
+{
+  "resourceType": "Bundle",
+  "id": "bundle-70012",
+  "identifier": { "system": "http://example.org/transactions", "value": "B56789" },
+  "type": "collection",
+  "timestamp": "2026-05-02T14:30:00+05:00",
+  "entry": [
+    {
+      "fullUrl": "http://example.org/fhir/Claim/claim-88123",
+      "resource": {
+        "resourceType": "Claim",
+        "id": "claim-88123",
+        "text": { "status": "generated", "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><a name=\"hcclaim-88123\"> </a><p title=\"Claim\">Claim for Wilhelmina Quillfeather, member QX-4471-B, created 2026-05-02 11:01:00+0500</p></div>" },
+        "identifier": [{ "system": "http://example.org/trace", "value": "111099", "assigner": { "identifier": { "value": "ORG-ASSIGNER-1" } } }],
+        "status": "active",
+        "use": "preauthorization",
+        "patient": { "reference": "Patient/pat-5521", "display": "Quillfeather, W." },
+        "created": "2026-05-01T11:01:00+05:00",
+        "provider": { "reference": "Organization/org-requestor" },
+        "insurance": [{ "sequence": 1, "focal": true, "coverage": { "reference": "Coverage/cov-9917" }, "preAuthRef": ["PA-30071"] }],
+        "supportingInfo": [{ "sequence": 1, "valueAttachment": { "contentType": "text/plain", "data": "V2lsaGVsbWluYSBRdWlsbGZlYXRoZXI=" } }],
+        "item": [{
+          "extension": [{ "url": "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-authorizationNumber", "valueString": "1122445" }],
+          "sequence": 1,
+          "productOrService": { "coding": [{ "system": "http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets", "version": "2026-01", "code": "G0299" }] },
+          "servicedDate": "2026-05-09"
+        }]
+      }
+    },
+    {
+      "fullUrl": "http://example.org/fhir/Organization/org-requestor",
+      "resource": { "resourceType": "Organization", "id": "org-requestor", "active": true, "name": "Requestor" }
+    },
+    {
+      "fullUrl": "http://example.org/fhir/Coverage/cov-9917",
+      "resource": {
+        "resourceType": "Coverage",
+        "id": "cov-9917",
+        "status": "active",
+        "subscriberId": "QX-4471-B",
+        "beneficiary": { "reference": "Patient/pat-5521" }
+      }
+    },
+    {
+      "fullUrl": "http://example.org/fhir/Patient/pat-5521",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "pat-5521",
+        "identifier": [{ "system": "http://example.org/members", "value": "QX-4471-B" }],
+        "name": [{ "use": "official", "family": "Quillfeather", "given": ["Wilhelmina", "Bo"] }],
+        "telecom": [{ "system": "phone", "value": "x5550147" }, { "system": "email", "value": "wq@mail.example" }],
+        "gender": "female",
+        "birthDate": "1961-03-14",
+        "address": [{ "line": ["7 Larkspur Mews"], "city": "Oxtail Hollow", "state": "VT", "postalCode": "05999" }]
+      }
+    }
+  ]
+}

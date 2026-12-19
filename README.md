@@ -31,12 +31,13 @@ This prints a generated password once. Save it in a password manager. Running it
 | `rule-manager` | Edit, test and publish detection rules. Can't see the log without one of the other roles. |
 | `administrator` | Read the audit trail. Can't see the log without one of the other roles. |
 
-To test a change, start the test server, which has its own databases, and run both scripts:
+To test a change, start the test server, which has its own databases, and run the scripts:
 
 1. `docker compose --profile test up -d --build api-test`
 2. `.\test-site.ps1`
 3. `.\test-rules.ps1`, at least a minute later because of the sign-in limit
-4. `docker compose --profile test stop api-test`
+4. `.\tests\test-fhir.ps1`
+5. `docker compose --profile test stop api-test`
 
 ## Plugin
 
@@ -62,6 +63,8 @@ Edit them on the website's Rules page, with the `rule-manager` role. Changes are
 - **Patterns:** custom rules. Nearby words raise the score. Use single words in their base form ("admit", not "admitted"). Very common words such as "see" are ignored, so put those and any phrases in the pattern itself. Every repeat needs a limit of 100 or less, because one slow pattern would hold up everyone's checks.
 - **Word lists:** ignored words match exactly and only when they stand alone, so "Jack Docker" is still masked. Never add a word that is also a person's name.
 - **Test examples:** made-up texts that every draft is tested against. Add real false alarms, reworded so they hold no real data.
+
+**FHIR JSON** is also masked by field, such as `Patient.name` and `subscriberId`. That part is built in, not a rule you can edit, but switching off a type also switches it off there. See [the design](docs/architecture.md#fhir-json).
 
 `policy.json` and `detection-cases.json` in `src/ProPHIbit.Server` only fill a new, empty database. Editing them later changes nothing.
 

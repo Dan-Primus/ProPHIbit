@@ -49,6 +49,7 @@ async function call(path, body) {
 }
 
 const rules = rulesPage({ $, el, label, withMarks, call, when });
+const users = usersPage({ $, el, call });
 const about = aboutPages({ $, el, call });
 
 // Signing in and out
@@ -58,7 +59,7 @@ function showSignIn(message) {
   clearTimeout(idleTimer);
   clearDetail();
   // Nothing from the log stays in the page after the session ends.
-  dashTicket++; openNext = null; rules.clear();
+  dashTicket++; openNext = null; rules.clear(); users.clear();
   for (const id of ['log-rows', 'audit-rows', 'log-total', 'log-updated', 'dash-summary', 'dash-bars', 'dash-table', 'dash-facts', 'dash-types', 'dash-sources', 'dash-close', 'user', 'machine', 'dash-user']) $(id).replaceChildren();
   $('log-filters').reset(); $('audit-filters').reset(); $('dash-filters').reset();
   $('dash-title').textContent = 'Dashboard'; $('log-title').textContent = 'Log'; $('dash-mode').hidden = true; hideTip();
@@ -72,12 +73,12 @@ async function start(user) {
   $('sign-in').hidden = true; $('site').hidden = false;
   $('who-name').textContent = me.name;
   $('who-roles').textContent = me.roles.map(r => (r[0].toUpperCase() + r.slice(1)).replace('-', ' ')).join(', ');
-  $('nav-log').hidden = $('nav-dashboard').hidden = !me.can_read_log; $('dash-user-box').hidden = !me.can_reveal; $('nav-audit').hidden = !me.can_read_audit; $('nav-rules').hidden = !me.can_edit_rules;
+  $('nav-log').hidden = $('nav-dashboard').hidden = !me.can_read_log; $('dash-user-box').hidden = !me.can_reveal; $('nav-audit').hidden = !me.can_read_audit; $('nav-users').hidden = !me.can_manage_users; $('nav-rules').hidden = !me.can_edit_rules;
   for (const name of ['log', 'audit']) syncDates(name);
   resetIdle();
   if (me.can_read_log) {
-    const [users, machines] = await Promise.all([call('log/users'), call('log/machines')]);
-    for (const id of ['user', 'dash-user']) $(id).replaceChildren(el('option', { value: '' }, 'All users'), ...users.map(u => el('option', { value: u }, u)));
+    const [people, machines] = await Promise.all([call('log/users'), call('log/machines')]);
+    for (const id of ['user', 'dash-user']) $(id).replaceChildren(el('option', { value: '' }, 'All users'), ...people.map(u => el('option', { value: u }, u)));
     $('machine').replaceChildren(el('option', { value: '' }, 'All computers'), ...machines.map(m => el('option', { value: m }, m)));
   }
   route();
@@ -112,11 +113,11 @@ for (const type of ['click', 'keydown']) addEventListener(type, resetIdle);
 
 function route() {
   if (!me) return;
-  const pages = { ...(me.can_read_log && { dashboard: loadDashboard, log: loadLog }), ...(me.can_edit_rules && { rules: rules.load }), ...(me.can_read_audit && { audit: loadAudit }),
+  const pages = { ...(me.can_read_log && { dashboard: loadDashboard, log: loadLog }), ...(me.can_edit_rules && { rules: rules.load }), ...(me.can_manage_users && { users: () => users.load(me.name) }), ...(me.can_read_audit && { audit: loadAudit }),
     'release-notes': about.loadNotes, about: about.loadAbout };
   const page = location.hash.slice(1) in pages ? location.hash.slice(1) : Object.keys(pages)[0];
   clearDetail(); hideTip();
-  for (const name of ['dashboard', 'log', 'rules', 'audit', 'release-notes', 'about']) {
+  for (const name of ['dashboard', 'log', 'rules', 'users', 'audit', 'release-notes', 'about']) {
     $(name).hidden = name !== page;
     if (name === page) $(`nav-${name}`).setAttribute('aria-current', 'page'); else $(`nav-${name}`).removeAttribute('aria-current');
   }

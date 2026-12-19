@@ -188,6 +188,7 @@ public static class Site
         });
 
         signedIn.MapRules();
+        signedIn.MapUsers();
         signedIn.MapAbout();
     }
 
@@ -206,7 +207,7 @@ public static class Site
     private static object Describe(SiteUser user) => new
     {
         user.Name, roles = user.Roles.Split(' '), can_read_log = user.CanReadLog,
-        can_reveal = user.Has(SiteStore.Investigator), can_read_audit = user.Has(SiteStore.Administrator),
+        can_reveal = user.Has(SiteStore.Investigator), can_read_audit = user.Has(SiteStore.Administrator), can_manage_users = user.Has(SiteStore.Administrator),
         can_edit_rules = user.Has(SiteStore.RuleManager)
     };
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

@@ -165,6 +165,15 @@ input[type=checkbox] { width: 22px; height: 22px; min-height: 0; flex: none; acc
 .code { font-family: Consolas, monospace; }
 .pair > div { flex: 1 1 320px; }
 #rules-catch { display: grid; gap: 14px; }
+.role-boxes { display: grid; gap: 8px; }
+.role-help { display: block; font-size: 14px; font-weight: 400; color: var(--slate); }
+.user-form { display: grid; gap: 12px; justify-items: start; }
+.user-form fieldset { border: 0; padding: 0; margin: 0; }
+.user-form legend { padding: 0; margin-bottom: 6px; font-weight: 600; font-size: 15px; }
+.actions button { margin: 0 8px 4px 0; }
+.row-buttons { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+#users-secret-value { font-size: 17px; overflow-wrap: anywhere; user-select: all; }
+#users tr.off td:not(:last-child) { opacity: 0.55; }
 .live { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); gap: 32px; align-items: start; }
 .live-rules { display: grid; gap: 40px; }
 .live-preview { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; display: grid; gap: 10px; }

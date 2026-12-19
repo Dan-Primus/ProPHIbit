@@ -61,7 +61,7 @@ try {
     Test-That 'sample check was masked' ($check.Data.action -eq 'mask') $check
 
     Write-Host 'Without signing in'
-    foreach ($path in 'site/me', 'site/log/users', 'site/log/machines', "site/log/checks/$checkId") { Test-That "$path is refused" ((Invoke-Site $path).Status -eq 401) }
+    foreach ($path in 'site/me', 'site/log/users', 'site/log/machines', 'site/users', "site/log/checks/$checkId") { Test-That "$path is refused" ((Invoke-Site $path).Status -eq 401) }
     Test-That 'search is refused' ((Invoke-Site 'site/log/search' @{}).Status -eq 401)
     Test-That 'reveal is refused' ((Invoke-Site "site/log/checks/$checkId/reveal" @{ reason = 'a long enough reason' }).Status -eq 401)
     Test-That 'audit trail is refused' ((Invoke-Site 'site/audit' @{}).Status -eq 401)
@@ -163,6 +163,47 @@ try {
     $reveal = $audit | Where-Object { $_.actor -eq $names.investigator -and $_.action -eq 'original_revealed' }
     Test-That 'the reason is recorded, with the name masked' ($reveal.detail -match $checkId -and $reveal.detail -match 'Complaint' -and $reveal.detail -notmatch 'Smith') $reveal
 
+    Write-Host 'Managing users'
+    $made = "test-made-$id"; $madeToken = "test-token-$id"; $adminToken = "test-admin-token-$id"
+    function Send-Users([string]$Path, $Body) { Invoke-Site "site/users/$Path" $Body $admin.Session }
+    function Test-Token([string]$Value) { (Invoke-Site 'v1/check' @{ event = 'PreToolUse'; content = 'hello' } $null @{ Authorization = "Bearer $Value" }).Status }
+    foreach ($other in $viewer, $investigator) {
+        Test-That 'other roles cannot see users' ((Invoke-Site 'site/users' $null $other.Session).Status -eq 403)
+        Test-That 'other roles cannot add users' ((Invoke-Site 'site/users/accounts' @{ name = $made; roles = @('administrator') } $other.Session).Status -eq 403)
+    }
+    $r = Invoke-Site 'site/users' $null $admin.Session
+    Test-That 'an administrator sees accounts and tokens' (@($r.Data.accounts | Where-Object { $_.name -eq $names.viewer }).Count -eq 1 -and @($r.Data.tokens | Where-Object { $_.name -eq $names.plugin }).Count -eq 1)
+    Test-That 'the list holds no hashes' (($r.Data | ConvertTo-Json -Depth 5) -notmatch 'hash|stamp')
+    $first = Send-Users 'accounts' @{ name = $made; roles = @('viewer') }
+    $person = Connect-Site $made $first.Data.secret
+    Test-That 'a new account can sign in' ($first.Status -eq 200 -and $person.Status -eq 200) @($first.Status, $person.Status)
+    Test-That 'a name that is taken is refused' ((Send-Users 'accounts' @{ name = $made.ToUpper(); roles = @('viewer') }).Status -eq 409)
+    Test-That 'an unknown role is refused' ((Send-Users 'accounts' @{ name = "$made-2"; roles = @('owner') }).Status -eq 400)
+    Test-That 'no role is refused' ((Send-Users 'accounts' @{ name = "$made-2"; roles = @() }).Status -eq 400)
+    Test-That 'a name that could imitate audit details is refused' ((Send-Users 'accounts' @{ name = "$made roles=administrator"; roles = @('viewer') }).Status -eq 400)
+    Test-That 'roles can be changed' ((Send-Users 'accounts/roles' @{ name = $made; roles = @('rule-manager') }).Status -eq 204)
+    Test-That 'which ends their session' ((Invoke-Site 'site/me' $null $person.Session).Status -eq 401)
+    Test-That 'an account can be disabled' ((Send-Users 'accounts/disable' @{ name = $made }).Status -eq 204)
+    $second = Send-Users 'accounts/password' @{ name = $made }
+    $person = Connect-Site $made $second.Data.secret
+    $who = (Invoke-Site 'site/me' $null $person.Session).Data
+    Test-That 'a new password switches it back on with its roles' ($second.Data.secret -ne $first.Data.secret -and "$($who.roles)" -eq 'rule-manager') $who
+    foreach ($path in 'accounts/roles', 'accounts/password', 'accounts/disable') {
+        Test-That "nobody can use $path on their own account" ((Send-Users $path @{ name = $names.administrator.ToUpper(); roles = @('investigator') }).Status -eq 400)
+    }
+    Test-That 'and their session still works' ((Invoke-Site 'site/me' $null $admin.Session).Status -eq 200)
+    $one = (Send-Users 'tokens' @{ name = $madeToken }).Data.secret
+    Test-That 'a new token works' ((Test-Token $one) -eq 200)
+    Test-That 'a token is not replaced by accident' ((Send-Users 'tokens' @{ name = $madeToken }).Status -eq 409)
+    $two = (Send-Users 'tokens' @{ name = $madeToken; replace = $true }).Data.secret
+    Test-That 'a replaced token stops working' ((Test-Token $one) -eq 401 -and (Test-Token $two) -eq 200)
+    Test-That 'a token can be disabled' ((Send-Users 'tokens/disable' @{ name = $madeToken }).Status -eq 204 -and (Test-Token $two) -eq 401)
+    $null = Invoke-Server add-user $adminToken --admin
+    Test-That 'a token that can change settings is not replaced here' ((Send-Users 'tokens' @{ name = $adminToken; replace = $true }).Status -eq 400)
+    $audit = (Invoke-Site 'site/audit' @{} $admin.Session).Data.rows | Where-Object { $_.actor -eq $names.administrator }
+    foreach ($expected in 'site_user_saved', 'site_user_disabled', 'user_token_issued', 'user_disabled') { Test-That "audit trail has $expected" (@($audit | Where-Object { $_.action -eq $expected }).Count -ge 1) }
+    Test-That 'and holds no password or token' (-not (($audit | ConvertTo-Json) -match "$($first.Data.secret)|$($second.Data.secret)|$one|$two"))
+
     Write-Host 'Ending access'
     $copied = New-Object Microsoft.PowerShell.Commands.WebRequestSession
     $copied.Cookies.Add($viewer.Session.Cookies.GetCookies($Url))
@@ -178,6 +219,8 @@ try {
     foreach ($role in 'viewer', 'investigator', 'administrator') { $null = Invoke-Server disable-site-user $names[$role] }
     $null = Invoke-Server disable-user $names.plugin
     $null = Invoke-Server disable-user $names.marker
+    $null = Invoke-Server disable-site-user "test-made-$id"
+    foreach ($name in "test-token-$id", "test-admin-token-$id") { $null = Invoke-Server disable-user $name }
     Pop-Location
 }
 if ($script:failed) { Write-Host "$script:failed failed" -ForegroundColor Red; exit 1 }

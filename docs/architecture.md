@@ -167,11 +167,11 @@ The audit trail records every search, dashboard view, record opened, original re
 A database administrator could still bypass the page. At work, send a copy of the audit trail to a separate system they don't control.
 
 As built:
-- **Accounts** are separate from plugin tokens and created on the server, with generated passwords. One person can have several roles. At work, don't give one person both Investigator and Administrator.
+- **Accounts** are separate from plugin tokens and have generated passwords. Administrators manage both on the Users page. They can't change their own account, so they can't give themselves access to the log or lock everyone out. They could still make a second account with other roles, which the audit trail shows. Tokens that can change settings are only made on the server. One person can have several roles. At work, don't give one person both Investigator and Administrator.
 - **Sessions** end after 30 minutes idle or 8 hours, at sign-out, and when an account is changed or disabled. Restarting the server also signs everyone out.
 - **Search text and reasons are masked** before they go in the audit trail, because it is kept for 6 years. If masking isn't available, the search or reveal is refused. Detection can still miss something.
 - **A revealed original** is hidden again after 2 minutes.
-- **Not built yet:** changing flags, retention or roles from the site, export, and legal holds. Flags and retention change through the API, and roles on the server.
+- **Not built yet:** changing flags or retention from the site, export, and legal holds. Flags and retention change through the API or on the server.
 
 ## Log storage
 

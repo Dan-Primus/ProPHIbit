@@ -71,6 +71,22 @@ public sealed record Dashboard(IReadOnlyList<BarCount> Bars, IReadOnlyList<Named
 
 public sealed record FoundType(string Type, int Count, double MinScore, double MaxScore);
 
+public sealed class AccountRow
+{
+    public string Name { get; init; } = "";
+    public string Roles { get; init; } = "";
+    public DateTime CreatedAt { get; init; }
+    public DateTime? DisabledAt { get; init; }
+}
+
+public sealed class TokenRow
+{
+    public string Name { get; init; } = "";
+    public bool IsAdmin { get; init; }
+    public DateTime CreatedAt { get; init; }
+    public DateTime? DisabledAt { get; init; }
+}
+
 public sealed class AuditRow
 {
     public long Id { get; init; }
@@ -111,6 +127,21 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
     }
 
     // Accounts
+
+    public async Task<IReadOnlyList<AccountRow>> GetAccountsAsync(CancellationToken ct)
+    {
+        await using var db = new SqlConnection(_database);
+        return (await db.QueryAsync<AccountRow>(new CommandDefinition(
+            "SELECT Name, Roles, CreatedAt, DisabledAt FROM dbo.SiteUsers ORDER BY Name", cancellationToken: ct))).AsList();
+    }
+
+    /// <summary>People who have a plugin token. Says nothing about how they use it: that needs the Investigator role.</summary>
+    public async Task<IReadOnlyList<TokenRow>> GetTokenUsersAsync(CancellationToken ct)
+    {
+        await using var db = new SqlConnection(_database);
+        return (await db.QueryAsync<TokenRow>(new CommandDefinition(
+            "SELECT Name, IsAdmin, CreatedAt, DisabledAt FROM dbo.Users ORDER BY Name", cancellationToken: ct))).AsList();
+    }
 
     /// <summary>Creates an account, or replaces its password and roles. The password is generated and never stored.</summary>
     public async Task<string> SaveUserAsync(string name, IEnumerable<string> roles, string actor)

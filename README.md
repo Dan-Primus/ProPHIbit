@@ -34,18 +34,20 @@ SQL Server can't be reached from outside Docker unless you add a port in a `comp
 
 ## Website: dashboard, log and rules
 
-Open the server's address in a browser: `http://127.0.0.1:5080` in the lab. Accounts are separate from plugin tokens and are made on the server:
+Open the server's address in a browser: `http://127.0.0.1:5080` in the lab. Accounts are separate from plugin tokens. Make the first administrator on the server:
 
-`docker compose exec api dotnet ProPHIbit.Server.dll add-site-user <name> <role>...`
+`docker compose exec api dotnet ProPHIbit.Server.dll add-site-user <name> administrator`
 
-This prints a generated password once. Save it in a password manager. Running it again replaces the password and roles and ends the person's sessions. `set-site-roles <name> <role>...` replaces the roles and keeps the password. `disable-site-user <name>` removes access at once.
+This prints a generated password once. Save it in a password manager. After that, administrators add people, change roles, replace passwords and make plugin tokens on the **Users** page. They can't change their own account there.
+
+The server commands still work, and are the way back in if no administrator can sign in. `add-site-user <name> <role>...` on an existing account replaces the password and roles and ends the person's sessions. `set-site-roles <name> <role>...` replaces the roles and keeps the password. `disable-site-user <name>` removes access at once.
 
 | Role | Can do |
 |---|---|
 | `viewer` | See the dashboard, search the log and see masked text |
 | `investigator` | Also see the dashboard for one person, and reveal an original after giving a reason |
 | `rule-manager` | Edit, test and publish detection rules. Can't see the log without one of the other roles. |
-| `administrator` | Read the audit trail. Can't see the log without one of the other roles. |
+| `administrator` | Manage website accounts and plugin tokens, and read the audit trail. Can't see the log without one of the other roles. |
 
 Everyone who can sign in also sees **Release notes**, which lists the commits, and **About**, which lists every dependency and its version. Both are filled in when the server is built with Docker, so a commit shows up after the next build.
 
@@ -62,7 +64,7 @@ To test a change, start the test server, which has its own database, and run the
 
 Needs a recent Claude Code; tested on 2.1.353. On a version too old to run the masking, such as 2.1.87, it blocks every prompt. On Windows it also needs Git Bash.
 
-The source is in `plugin/`, and this folder is a plugin marketplace named `prophibit`. Its two settings are the server URL (`http://127.0.0.1:5080` in the lab) and an access token. Each user should have their own token, created without `--admin`.
+The source is in `plugin/`, and this folder is a plugin marketplace named `prophibit`. Its two settings are the server URL (`http://127.0.0.1:5080` in the lab) and an access token. Each user should have their own token, from the website's Users page.
 
 Once installed, it applies to every session, and an unreachable server blocks all prompts. To turn it off, use `/plugin`, which also stops logging. To keep the log but stop masking and blocking, use log-only mode.
 

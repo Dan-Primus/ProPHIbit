@@ -7,6 +7,7 @@
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="app.css">
 <script src="rules.js" defer></script>
+<script src="users.js" defer></script>
 <script src="about.js" defer></script>
 <script src="app.js" defer></script>
 </head>
@@ -33,6 +34,7 @@
       <a href="#dashboard" id="nav-dashboard">Dashboard</a>
       <a href="#log" id="nav-log">Log</a>
       <a href="#rules" id="nav-rules">Rules</a>
+      <a href="#users" id="nav-users">Users</a>
       <a href="#audit" id="nav-audit">Audit trail</a>
       <a href="#release-notes" id="nav-release-notes">Release notes</a>
       <a href="#about" id="nav-about">About</a>
@@ -191,6 +193,41 @@
       <section><h2>Versions</h2>
         <p class="quiet">To go back, use an old version as a draft, test it and publish it.</p>
         <div class="scroll"><table><thead><tr><th scope="col">Version</th><th scope="col">Published</th><th scope="col">By</th><th scope="col" class="wide">Note</th><th scope="col"></th></tr></thead><tbody id="rules-versions"></tbody></table></div>
+      </section>
+    </div>
+  </main>
+
+  <main id="users" hidden>
+    <section class="band">
+      <div class="band-title"><h1>Users</h1><span>Who can use this website, and whose Claude Code can use ProPHIbit</span></div>
+      <p id="users-message" role="status"></p>
+    </section>
+    <div class="rules-body">
+      <section id="users-secret" class="panel" hidden>
+        <h2 id="users-secret-title"></h2>
+        <p id="users-secret-help"></p>
+        <p><code id="users-secret-value"></code></p>
+        <div class="row-buttons"><button id="users-secret-copy" type="button" class="primary">Copy</button><button id="users-secret-done" type="button">Done</button><span id="users-secret-copied" role="status"></span></div>
+      </section>
+
+      <label class="check"><input id="users-disabled" type="checkbox"><span id="users-disabled-count"></span></label>
+
+      <section><h2>Website accounts</h2>
+        <p class="quiet">For signing in here. Changing an account signs the person out.</p>
+        <div class="scroll"><table><thead><tr><th scope="col">Name</th><th scope="col" class="wide">Roles</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody id="account-rows"></tbody></table></div>
+        <p id="account-message" class="message" role="status"></p>
+        <form id="account-form" class="user-form"><h3>Add an account</h3>
+          <div><label for="account-name">Name</label><input id="account-name" required maxlength="128" autocomplete="off"></div>
+          <fieldset><legend>Roles</legend><div id="account-roles" class="role-boxes"></div></fieldset>
+          <p class="quiet small">Avoid giving one person both Investigator and Administrator, so that nobody who manages access can also reveal originals.</p>
+          <button>Add account</button></form>
+      </section>
+
+      <section><h2>Plugin tokens</h2>
+        <p class="quiet">For the ProPHIbit plugin in Claude Code. Give each person their own, because the log shows the token's name as the user.</p>
+        <div class="scroll"><table><thead><tr><th scope="col">Name</th><th scope="col" class="wide">Can be used for</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody id="token-rows"></tbody></table></div>
+        <p id="token-message" class="message" role="status"></p>
+        <form id="token-form" class="inline"><div><label for="token-name">Name</label><input id="token-name" required maxlength="128" autocomplete="off"></div><button>Create token</button></form>
       </section>
     </div>
   </main>

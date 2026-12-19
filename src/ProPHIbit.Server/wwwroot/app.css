@@ -61,6 +61,8 @@ td.wide { overflow-wrap: anywhere; }
 .chip { display: inline-block; padding: 1px 9px; font-weight: 700; font-size: 14px; white-space: nowrap; background: var(--sky); box-shadow: inset 0 0 0 1px var(--line); }
 .chip.masked { background: var(--cobalt); color: #fff; box-shadow: none; }
 .chip.blocked { background: var(--magenta); color: #fff; box-shadow: none; }
+.chip.would_mask { background: #fff; color: var(--cobalt); box-shadow: inset 0 0 0 2px var(--cobalt); }
+.chip.would_block { background: #fff; color: var(--magenta); box-shadow: inset 0 0 0 2px var(--magenta); }
 .chip.error { background: var(--ink); color: #fff; box-shadow: none; }
 mark { background: var(--cobalt); color: #fff; padding: 1px 7px; font-size: 0.88em; font-weight: 600; white-space: nowrap; }
 
@@ -68,6 +70,7 @@ mark { background: var(--cobalt); color: #fff; padding: 1px 7px; font-size: 0.88
 .detail-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .detail-title h2 { font-size: 18px; font-weight: 800; }
 .content { background: var(--sky); padding: 16px; max-height: 45vh; overflow: auto; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.logged-only { border-left: 4px solid var(--magenta); padding-left: 12px; font-weight: 600; }
 .content.original { background: #fff; outline: 3px solid var(--magenta); }
 dl { margin: 0; font-size: 15px; }
 dl div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }

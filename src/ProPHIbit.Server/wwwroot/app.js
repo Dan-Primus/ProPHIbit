@@ -8,7 +8,7 @@ const LABELS = {
   PERSON: 'Name', PATIENT_DATE: 'Date', PHONE_NUMBER: 'Phone', EMAIL_ADDRESS: 'Email', MRN: 'Record no.',
   US_SSN: 'SSN', US_DRIVER_LICENSE: 'Driver license', US_PASSPORT: 'Passport', US_BANK_NUMBER: 'Bank account', MEDICAL_LICENSE: 'Medical license'
 };
-const ACTIONS = { allowed: 'Allowed', masked: 'Masked', blocked: 'Blocked', error: 'Failed' };
+const ACTIONS = { allowed: 'Allowed', masked: 'Masked', blocked: 'Blocked', would_mask: 'Would mask', would_block: 'Would block', error: 'Failed' };
 const AUDIT = {
   signed_in: 'Signed in', signed_out: 'Signed out', sign_in_failed: 'Failed sign-in', log_searched: 'Searched the log',
   record_opened: 'Opened a check', original_revealed: 'Revealed an original', audit_viewed: 'Viewed the audit trail',
@@ -31,7 +31,7 @@ const when = iso => {
   const date = new Date(iso), time = date.toLocaleTimeString([], { hour12: false });
   return date.toDateString() === new Date().toDateString() ? time : `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
 };
-const source = check => ({ UserPromptSubmit: 'Prompt', SlashCommand: 'Command', Attachment: 'Attachment' })[check.event]
+const source = check => ({ UserPromptSubmit: 'Prompt', SlashCommand: 'Command', Attachment: 'Attachment', Media: 'Image or document' })[check.event]
   ?? `${check.tool_name || 'Tool'} ${check.event === 'PreToolUse' ? 'call' : 'result'}`;
 
 async function call(path, body) {
@@ -158,6 +158,7 @@ async function loadLog(older) {
     $('log-title').textContent = `${count('blocked').toLocaleString()} blocked, ${count('masked').toLocaleString()} masked${name}`;
     const total = Object.values(data.counts).reduce((a, b) => a + b, 0);
     $('log-total').textContent = `${total.toLocaleString()} checks, ${count('allowed').toLocaleString()} allowed`
+      + (count('would_mask') + count('would_block') ? `, ${count('would_mask').toLocaleString()} would be masked, ${count('would_block').toLocaleString()} would be blocked` : '')
       + (count('error') ? `, ${count('error').toLocaleString()} failed` : '');
     $('log-rows').append(...data.rows.map(logRow));
     lastLog = data.rows.at(-1) ?? lastLog;
@@ -200,7 +201,8 @@ async function openCheck(id, row) {
     ...(check.original_expires_at ? [fact('Original deleted on', new Date(check.original_expires_at).toLocaleDateString())] : []));
   $('detail').replaceChildren(
     el('div', { className: 'detail-title' }, el('h2', {}, source(check)), chip(check.action)),
-    check.masked_content === null ? el('p', { className: 'quiet' }, check.action === 'error' ? 'This check failed, so nothing was sent to Claude.' : 'The text of this check wasn\'t stored.')
+    ...(check.log_only && check.action.startsWith('would') ? [el('p', { className: 'logged-only' }, 'Log only: nothing was masked or blocked. Claude got the original.')] : []),
+    check.masked_content === null ? el('p', { className: 'quiet' }, check.action === 'error' ? (check.log_only ? 'This check failed. In log-only mode Claude still got the original.' : 'This check failed, so nothing was sent to Claude.') : 'The text of this check wasn\'t stored.')
       : textBox(check.masked_content, withMarks),
     facts,
     ...(me.can_reveal && check.original_expires_at ? [revealForm(check)] : []));

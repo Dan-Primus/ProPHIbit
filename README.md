@@ -38,7 +38,15 @@ Needs a recent Claude Code; tested on 2.1.353. On a version too old to run the m
 
 The source is in `plugin/`, and this folder is a plugin marketplace named `prophibit`. Its two settings are the server URL (`http://127.0.0.1:5080` in the lab) and an access token. Each user should have their own token, created without `--admin`.
 
-Once installed, it applies to every session, and an unreachable server blocks all prompts. To turn it off, use `/plugin`.
+Once installed, it applies to every session, and an unreachable server blocks all prompts. To turn it off, use `/plugin`, which also stops logging. To keep the log but stop masking and blocking, use log-only mode.
+
+### Log-only mode
+
+```powershell
+docker compose exec api dotnet ProPHIbit.Server.dll set-setting log_only 1
+```
+
+Nothing is masked or blocked, **so PHI reaches Claude**. The log shows "Would mask" and "Would block" instead. It applies to everyone using the server from their next prompt. Use `0` to enforce again.
 
 ## Detection rules
 
@@ -57,6 +65,7 @@ All `/v1` calls need `Authorization: Bearer <token>`.
 | Call | Purpose |
 |---|---|
 | `GET /health` | Is the server ready? |
+| `GET /mode` | Is log-only mode on? Needs no token. |
 | `POST /v1/check` | Check content. `action` is `allow`, `mask` or `block`. Anything other than a 200 response means "block". |
 | `GET /v1/admin/settings` | Feature flags and retention periods |
 | `PUT /v1/admin/settings/{name}` | Change one: `{"value": 0}` |

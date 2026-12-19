@@ -45,17 +45,18 @@
         <div><label for="user">User</label><select id="user"><option value="">All users</option></select></div>
         <div><label for="action">Action</label><select id="action">
           <option value="">All actions</option><option value="masked">Masked</option><option value="blocked">Blocked</option>
+          <option value="would_mask">Would mask</option><option value="would_block">Would block</option>
           <option value="allowed">Allowed</option><option value="error">Failed</option></select></div>
         <div><label for="event">Source</label><select id="event">
           <option value="">All sources</option><option value="UserPromptSubmit">Prompts</option><option value="SlashCommand">Commands</option>
-          <option value="Attachment">Attachments</option><option value="PostToolUse">Tool results</option><option value="PreToolUse">Tool calls</option></select></div>
+          <option value="Attachment">Attachments</option><option value="Media">Images and documents</option><option value="PostToolUse">Tool results</option><option value="PreToolUse">Tool calls</option></select></div>
         <button>Search</button>
       </div>
     </form>
     <div class="columns">
       <section class="list" aria-label="Checks">
         <div class="scroll"><table>
-          <thead><tr><th scope="col">Time</th><th scope="col">User</th><th scope="col">Source</th><th scope="col">Action</th><th scope="col" class="wide">What Claude saw</th><th scope="col" class="number">Found</th></tr></thead>
+          <thead><tr><th scope="col">Time</th><th scope="col">User</th><th scope="col">Source</th><th scope="col">Action</th><th scope="col" class="wide">Masked text</th><th scope="col" class="number">Found</th></tr></thead>
           <tbody id="log-rows"></tbody>
         </table></div>
         <p id="log-message" class="message" role="status"></p>

@@ -12,8 +12,8 @@ public static class Site
     private const string Scheme = CookieAuthenticationDefaults.AuthenticationScheme;
     private const string SignInLimit = "sign-in";
     private static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(30), SessionLimit = TimeSpan.FromHours(8);
-    private static readonly string[] Actions = ["allowed", "masked", "blocked", "error"];
-    private static readonly string[] Events = ["UserPromptSubmit", "SlashCommand", "PreToolUse", "PostToolUse", "Attachment"];
+    private static readonly string[] Actions = ["allowed", "masked", "blocked", "would_mask", "would_block", "error"];
+    private static readonly string[] Events = ["UserPromptSubmit", "SlashCommand", "PreToolUse", "PostToolUse", "Attachment", "Media"];
 
     public static void AddSite(this IServiceCollection services)
     {

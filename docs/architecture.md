@@ -47,7 +47,7 @@ The plugin is a **hooks module**, a newer kind of Claude Code hook that can rewr
 | Slash command | Masks what follows the command name |
 | Tool result or error, `@` file, CLAUDE.md, hook output | Masks it before it joins the conversation |
 | `Write`, `Edit`, `NotebookEdit`, `Bash`, `PowerShell` | Blocks the call if it contains a placeholder such as `<PERSON>`, which would overwrite the real value |
-| Images and documents | Blocks or withholds them |
+| Images and documents | Blocks or withholds them, and logs that it did |
 
 Shell commands that clearly only read or search may contain a quoted placeholder. The server decides, from a short list of read-only commands. Redirects to files, substitutions and any command not on the list stay blocked.
 
@@ -60,6 +60,8 @@ Text that Claude Code writes itself, such as tool lists and the working folder, 
 | Server down, wrong token, unsafe URL or settings missing | Prompts are blocked and other content is withheld |
 | Server fails partway through a session | Tool results are withheld |
 | Module didn't load, or Claude Code is too old to support it | A standard hook in the same plugin blocks every prompt |
+
+In log-only mode none of these block. The plugin remembers the server's last answer, so if the server can't be reached, content passes unlogged and the user sees a notice. If the module didn't load, the standard hook asks the server for the mode, and blocks if it gets no answer.
 
 The standard hook needs a signal from the module naming the current session. It is a shell command, so on Windows it needs Git Bash.
 
@@ -111,7 +113,7 @@ The log is internal and records everything, including original content while `lo
 | Time, user, machine | Who and when |
 | Session ID, prompt ID | Link a prompt to the tool calls it caused |
 | Event, tool name | What was checked |
-| Action | `allowed`, `masked`, `blocked` or `error` |
+| Action | `allowed`, `masked`, `blocked` or `error`. In log-only mode, `would_mask` and `would_block`. |
 | Finding types, positions and scores | Why |
 | Masked content | What was asked, with detected PHI removed |
 | Policy version, flag values, duration | Reproduce decisions and spot slow checks |
@@ -126,6 +128,7 @@ Flags live on the server and take effect without a plugin update.
 
 | Flag | Default | Effect |
 |---|---|---|
+| `log_only` | Off | Mask and block nothing, and log what would have happened. PHI reaches Claude. |
 | `log_originals` | On | Store original content for new checks |
 | `log_masked_content` | On | Store masked content. When off, only the check details are kept. |
 | `log_allowed` | On | Log checks where nothing was found |

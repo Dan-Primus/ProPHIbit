@@ -1,12 +1,14 @@
 {
-  "modules": ["./register.ts"],
+  "modules": [
+    "./register.ts"
+  ],
   "hooks": {
     "UserPromptSubmit": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "{ [ -n \"$PROPHIBIT_SESSION\" ] && grep -q \"\\\"session_id\\\": *\\\"$PROPHIBIT_SESSION\\\"\"; } || { echo 'ProPHIbit blocked this: its masking is not running, so PHI could reach Claude. Update Claude Code, then check the plugin with /plugin.' >&2; exit 2; }",
+            "command": "{ [ -n \"$PROPHIBIT_SESSION\" ] && grep -q \"\\\"session_id\\\": *\\\"$PROPHIBIT_SESSION\\\"\"; } || { case \"$CLAUDE_PLUGIN_OPTION_SERVER_URL\" in https://*|http://127.0.0.1[:/]*|http://localhost[:/]*) curl -sf -m 3 \"${CLAUDE_PLUGIN_OPTION_SERVER_URL%/}/mode\" | grep -q '\"log_only\":true' && echo '{\"systemMessage\":\"ProPHIbit is not running in this session, so nothing is logged. Update Claude Code, then check the plugin with /plugin.\"}';; *) false;; esac; } || { echo 'ProPHIbit blocked this: its masking is not running, so PHI could reach Claude. Update Claude Code, then check the plugin with /plugin.' >&2; exit 2; }",
             "onFailure": "block"
           }
         ]

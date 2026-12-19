@@ -7,12 +7,14 @@ namespace ProPHIbit.Server;
 
 public sealed class Store(IConfiguration config, ContentCipher cipher)
 {
+    /// <summary>When on, nothing is masked or blocked. The log records what would have been.</summary>
+    public const string LogOnly = "log_only";
     public const string LogOriginals = "log_originals", LogMasked = "log_masked_content", LogAllowed = "log_allowed";
     public const string KeepOriginals = "retain_originals_days", KeepChecks = "retain_checks_days", KeepAudit = "retain_audit_days";
 
     public static readonly IReadOnlyDictionary<string, int> Defaults = new Dictionary<string, int>
     {
-        [LogOriginals] = 1, [LogMasked] = 1, [LogAllowed] = 1,
+        [LogOnly] = 0, [LogOriginals] = 1, [LogMasked] = 1, [LogAllowed] = 1,
         [KeepOriginals] = 30, [KeepChecks] = 365, [KeepAudit] = 2190
     };
 
@@ -90,6 +92,12 @@ public sealed class Store(IConfiguration config, ContentCipher cipher)
 
     // Settings
 
+    /// <summary>Says what is wrong with a new value, or null if it is fine.</summary>
+    public static string? CheckSetting(string name, int value) =>
+        !Defaults.ContainsKey(name) ? $"Unknown setting. Use one of: {string.Join(", ", Defaults.Keys)}."
+        : name.EndsWith("_days") ? (value is < 1 or > 36500 ? "Use 1 to 36500 days." : null)
+        : value is not (0 or 1) ? "Use 0 or 1." : null;
+
     public async Task<Dictionary<string, int>> GetSettingsAsync(CancellationToken ct = default)
     {
         await using var db = new SqlConnection(_log);
@@ -112,9 +120,8 @@ public sealed class Store(IConfiguration config, ContentCipher cipher)
 
     // Log
 
-    public async Task SaveCheckAsync(CheckRecord check, CancellationToken ct)
+    public async Task SaveCheckAsync(CheckRecord check, Dictionary<string, int> settings, CancellationToken ct)
     {
-        var settings = await GetSettingsAsync(ct);
         if (check.Action == "allow" && settings[LogAllowed] == 0) return;
 
         var request = check.Request;
@@ -127,9 +134,16 @@ public sealed class Store(IConfiguration config, ContentCipher cipher)
             """, new
         {
             check.CheckId, check.UserName, request.Machine, request.SessionId, request.PromptId, request.Event, request.ToolName,
-            Action = check.Action switch { "allow" => "allowed", "mask" => "masked", "block" => "blocked", var other => other },
+            // In log-only mode Claude gets the original, so the log must not say it was masked or blocked.
+            Action = (check.Action, settings[LogOnly]) switch
+            {
+                ("allow", _) => "allowed",
+                ("mask", 1) => "would_mask", ("mask", _) => "masked",
+                ("block", 1) => "would_block", ("block", _) => "blocked",
+                var (other, _) => other
+            },
             check.PolicyVersion,
-            Flags = string.Join(' ', new[] { LogOriginals, LogMasked, LogAllowed }.Select(f => $"{f}={settings[f]}")),
+            Flags = string.Join(' ', new[] { LogOnly, LogOriginals, LogMasked, LogAllowed }.Select(f => $"{f}={settings[f]}")),
             check.DurationMs,
             MaskedContent = settings[LogMasked] == 1 ? check.MaskedContent : null
         }, tx, cancellationToken: ct));

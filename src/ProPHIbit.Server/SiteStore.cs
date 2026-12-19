@@ -41,6 +41,8 @@ public sealed class LogDetail
     public string PolicyVersion { get; init; } = "";
     public int DurationMs { get; init; }
     public string? MaskedContent { get; init; }
+    /// <summary>The check ran in log-only mode, so Claude got the original.</summary>
+    public bool LogOnly { get; init; }
     /// <summary>When the stored original will be deleted. Null if there isn't one.</summary>
     public DateTime? OriginalExpiresAt { get; init; }
     public IReadOnlyList<FoundType> Findings { get; set; } = [];
@@ -190,6 +192,7 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
         await using var db = new SqlConnection(_log);
         await using var results = await db.QueryMultipleAsync(new CommandDefinition("""
             SELECT c.CheckId, c.At, c.UserName, c.Machine, c.SessionId, c.Event, c.ToolName, c.Action, c.PolicyVersion, c.DurationMs, c.MaskedContent,
+                CAST(IIF(c.Flags LIKE '%log_only=1%', 1, 0) AS bit) AS LogOnly,
                 DATEADD(day, @keepDays, o.At) AS OriginalExpiresAt
             FROM dbo.Checks c LEFT JOIN dbo.Originals o ON o.CheckId = c.CheckId WHERE c.CheckId = @id;
             SELECT Type, COUNT(*) AS Count, MIN(Score) AS MinScore, MAX(Score) AS MaxScore

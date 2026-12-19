@@ -36,6 +36,9 @@ Write-Host 'Access'
 Test-That 'health' ((Invoke-Api GET '/health').Status -eq 200)
 Test-That 'wrong token is refused' ((Invoke-Api POST '/v1/check' @{ event = 'UserPromptSubmit'; content = 'hi' } 'wrong').Status -eq 401)
 
+$logOnly = (Invoke-Api GET '/v1/admin/settings').Data.log_only
+$null = Invoke-Api PUT '/v1/admin/settings/log_only' @{ value = 0 }
+try {
 Write-Host 'Detection'
 $phi = 'Patient John Smith, phone 212-555-0147, email john.smith@example.com, was seen on 03/14/2026. MRN 84729103.'
 $r = Send-Check 'UserPromptSubmit' $phi
@@ -104,6 +107,17 @@ Test-That 'flag can be changed' ((Invoke-Api PUT '/v1/admin/settings/log_origina
 Test-That 'change is visible' ((Invoke-Api GET '/v1/admin/settings').Data.log_originals -eq 1 - $before)
 Test-That 'flag is restored' ((Invoke-Api PUT '/v1/admin/settings/log_originals' @{ value = $before }).Status -eq 204)
 Test-That 'zero-day retention is refused' ((Invoke-Api PUT '/v1/admin/settings/retain_checks_days' @{ value = 0 }).Status -eq 400)
+
+Write-Host 'Log only'
+Test-That 'images are blocked when enforcing' ((Send-Check 'Media' 'Not checked: image').Data.action -eq 'block')
+Test-That 'mode is enforce' ((Invoke-Api GET '/mode').Data.log_only -eq $false)
+Test-That 'can be turned on' ((Invoke-Api PUT '/v1/admin/settings/log_only' @{ value = 1 }).Status -eq 204)
+Test-That 'mode is log only' ((Invoke-Api GET '/mode').Data.log_only -eq $true)
+$r = Send-Check 'UserPromptSubmit' $phi
+Test-That 'PHI is allowed, and still reported' ($r.Data.action -eq 'allow' -and $r.Data.log_only -and $null -eq $r.Data.masked_content -and $r.Data.findings) $r
+Test-That 'placeholder writes are allowed' ((Send-Check 'PreToolUse' '{"new_string":"name = <PERSON>"}').Data.action -eq 'allow')
+Test-That 'images are allowed' ((Send-Check 'Media' 'Not checked: image').Data.action -eq 'allow')
+} finally { $null = Invoke-Api PUT '/v1/admin/settings/log_only' @{ value = $logOnly } }
 
 if ($script:failed) { Write-Host "`n$script:failed test(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host "`nAll tests passed" -ForegroundColor Green

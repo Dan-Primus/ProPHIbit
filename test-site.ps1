@@ -38,7 +38,9 @@ function Connect-Site([string]$Name, [string]$Password) {
 }
 
 Push-Location $PSScriptRoot
+$logOnly = [int](Invoke-RestMethod "$Url/mode").log_only
 try {
+    $null = Invoke-Server set-setting log_only 0
     $token = Invoke-Server add-user $names.plugin
     $passwords = @{}
     foreach ($role in 'viewer', 'investigator', 'administrator') { $passwords[$role] = Invoke-Server add-site-user $names[$role] $role }
@@ -85,6 +87,15 @@ try {
     Test-That 'an unknown check is not found' ((Invoke-Site "site/log/checks/$([Guid]::NewGuid())/reveal" @{ reason = 'a long enough reason' } $investigator.Session).Status -eq 404)
     Test-That 'cannot read the audit trail' ((Invoke-Site 'site/audit' @{} $investigator.Session).Status -eq 403)
 
+    Write-Host 'Log only'
+    $null = Invoke-Server set-setting log_only 1
+    $r = Invoke-Site 'v1/check' @{ event = 'UserPromptSubmit'; content = "$word Patient John Smith" } $null @{ Authorization = "Bearer $token" }
+    $null = Invoke-Server set-setting log_only 0
+    $r = Invoke-Site "site/log/checks/$($r.Data.check_id)" $null $viewer.Session
+    Test-That 'the log says it would be masked, without PHI' ($r.Data.action -eq 'would_mask' -and $r.Data.log_only -and $r.Data.masked_content -notmatch 'Smith') $r
+    $r = Invoke-Site 'site/log/search' @{ action = 'would_mask'; text = $word } $viewer.Session
+    Test-That 'and can be filtered' (@($r.Data.rows).Count -eq 1) $r
+
     Write-Host 'Paging'
     1..55 | ForEach-Object { $null = Invoke-Site 'v1/check' @{ event = 'PreToolUse'; content = "page$id $_" } $null @{ Authorization = "Bearer $token" } }
     $first = Invoke-Site 'site/log/search' @{ text = "page$id" } $viewer.Session
@@ -115,6 +126,7 @@ try {
     $statuses = 1..12 | ForEach-Object { (Connect-Site "nobody-$id" 'wrong').Status }
     Test-That 'repeated sign-in attempts are cut off' ($statuses -contains 429) $statuses
 } finally {
+    $null = Invoke-Server set-setting log_only $logOnly
     foreach ($role in 'viewer', 'investigator', 'administrator') { $null = Invoke-Server disable-site-user $names[$role] }
     $null = Invoke-Server disable-user $names.plugin
     Pop-Location

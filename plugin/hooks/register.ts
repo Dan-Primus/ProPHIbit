@@ -1,10 +1,11 @@
 import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
-type CheckEvent = 'UserPromptSubmit' | 'SlashCommand' | 'PreToolUse' | 'PostToolUse' | 'Attachment'
+type CheckEvent = 'UserPromptSubmit' | 'SlashCommand' | 'PreToolUse' | 'PostToolUse' | 'Attachment' | 'Media'
 type Verdict = {
   action: 'allow' | 'mask' | 'block'
   masked_content: string | null
   findings: { type: string; count: number }[]
+  log_only?: boolean
 }
 type Block = { type: string; text?: unknown; content?: unknown }
 
@@ -29,7 +30,25 @@ function checkUrl(value: unknown): string {
   return `${url.href.replace(/\/+$/, '')}/v1/check`
 }
 
-// Throws when the server can't give a verdict. Every caller then blocks or withholds.
+// Log-only mode is set on the server. The last answer is kept for when the server can't be reached:
+// content then passes unlogged. A server that never answered, or last said to enforce, means block.
+const LOG_ONLY = 'logOnly'
+const isLogOnly = async ($: EngineInterface) => {
+  try {
+    return (await $.store.get(LOG_ONLY)) === true
+  } catch {
+    return false
+  }
+}
+
+// True when the caller may let the content through although it could not be checked.
+async function passUnchecked($: EngineInterface, error: unknown): Promise<boolean> {
+  if (!(await isLogOnly($))) return false
+  $.ui.toast(`ProPHIbit did not log this: ${error instanceof Error ? error.message : 'unknown error'}`)
+  return true
+}
+
+// Throws when the server can't give a verdict. Every caller then blocks or withholds, unless in log-only mode.
 async function check($: EngineInterface, options: PluginOptions, event: CheckEvent, content: string, toolName?: string): Promise<Verdict> {
   if (!options.server_url || !options.api_token) throw new Error('the server URL or access token is not set')
   const [session, info, machine] = await Promise.all([$.session.id(), $.session.info(), $.env.get('COMPUTERNAME')])
@@ -50,16 +69,33 @@ async function check($: EngineInterface, options: PluginOptions, event: CheckEve
   const isUsable = verdict.action === 'allow' || verdict.action === 'block'
     || (verdict.action === 'mask' && typeof verdict.masked_content === 'string')
   if (!isUsable) throw new Error('the server gave an answer this plugin does not understand')
+  const logOnly = verdict.log_only === true
+  if ((await isLogOnly($)) !== logOnly) await $.store.set(LOG_ONLY, logOnly)
   return verdict
 }
 
 async function mask($: EngineInterface, options: PluginOptions, event: CheckEvent, text: string, toolName?: string): Promise<string> {
   if (!text.trim()) return text
-  const verdict = await check($, options, event, text, toolName)
+  let verdict: Verdict
+  try {
+    verdict = await check($, options, event, text, toolName)
+  } catch (error) {
+    if (await passUnchecked($, error)) return text
+    throw error
+  }
   if (verdict.action === 'allow') return text
   if (verdict.action === 'block') throw new Error('the server blocked this content')
   $.ui.toast(`ProPHIbit masked ${verdict.findings.map(f => `${f.type} (${f.count})`).join(', ')}`)
   return verdict.masked_content!
+}
+
+// Records an image or document by a description, never its name or bytes. True when it may pass.
+async function allowMedia($: EngineInterface, options: PluginOptions, types: readonly string[], toolName?: string): Promise<boolean> {
+  try {
+    return (await check($, options, 'Media', `Not checked: ${types.join(', ')}`, toolName)).action === 'allow'
+  } catch (error) {
+    return passUnchecked($, error)
+  }
 }
 
 const reason = (error: unknown) =>
@@ -71,7 +107,7 @@ async function maskBlocks($: EngineInterface, options: PluginOptions, blocks: re
     if (block.type === 'text' && typeof block.text === 'string') {
       masked.push({ ...block, text: await mask($, options, event, block.text, name) })
     } else if (block.type === 'image' || block.type === 'document') {
-      masked.push({ type: 'text', text: NO_MEDIA })
+      masked.push((await allowMedia($, options, [block.type], name)) ? block : { type: 'text', text: NO_MEDIA })
     } else if (block.type === 'tool_result' && typeof block.content === 'string') {
       masked.push({ ...block, content: await mask($, options, event, block.content, name) })
     } else if (block.type === 'tool_result' && Array.isArray(block.content)) {
@@ -95,7 +131,7 @@ export const register: Register = (on, options) => {
     // Slash commands were masked at command.run. Hidden prompts that start a turn take no rewrite
     // here, so their row is masked at session.append instead.
     if (e.command || (e.isMeta && !e.turnId)) return next(e)
-    if (e.attachments?.length) return { drop: 'ProPHIbit blocked this: images and documents cannot be checked for PHI yet.' }
+    if (e.attachments?.length && !(await allowMedia($, options, e.attachments.map(a => a.type)))) return { drop: 'ProPHIbit blocked this: images and documents cannot be checked for PHI yet.' }
     let text: string
     try {
       text = await mask($, options, 'UserPromptSubmit', e.text)
@@ -103,7 +139,7 @@ export const register: Register = (on, options) => {
       return { drop: reason(error) }
     }
     return next({ ...e, text })
-  }).catch(($, e, next) => (next.called ? next(e) : { drop: 'ProPHIbit blocked this: its check failed.' }))
+  }).catch(async ($, e, next) => (next.called || (await isLogOnly($)) ? next(e) : { drop: 'ProPHIbit blocked this: its check failed.' }))
 
   on('command.run', async ($, e, next) => {
     if (!e.args.trim() || SETUP_COMMANDS.has(e.command)) return next(e)
@@ -114,7 +150,7 @@ export const register: Register = (on, options) => {
       return { text: reason(error) }
     }
     return next({ ...e, args })
-  }).catch(($, e, next) => (next.called ? next(e) : { text: 'ProPHIbit blocked this: its check failed.' }))
+  }).catch(async ($, e, next) => (next.called || (await isLogOnly($)) ? next(e) : { text: 'ProPHIbit blocked this: its check failed.' }))
 
   // Claude sees placeholders such as <PERSON>. Writing one back would destroy the real value.
   on('tool.call', { tool: ['Write', 'Edit', 'NotebookEdit', 'Bash', 'PowerShell'] }, async ($, e, next) => {
@@ -128,10 +164,10 @@ export const register: Register = (on, options) => {
         }
       }
     } catch (error) {
-      return { deny: reason(error) }
+      if (!(await passUnchecked($, error))) return { deny: reason(error) }
     }
     return next(e)
-  }).catch(($, e, next) => (next.called ? next(e) : { deny: 'ProPHIbit blocked this: its check failed.' }))
+  }).catch(async ($, e, next) => (next.called || (await isLogOnly($)) ? next(e) : { deny: 'ProPHIbit blocked this: its check failed.' }))
 
   // Everything that joins the conversation without being typed: tool results and errors, @ files,
   // CLAUDE.md, hook output and messages from other sessions. A row can't be refused, only rewritten.
@@ -149,8 +185,8 @@ export const register: Register = (on, options) => {
         content = withhold(blocks)
       }
       return next({ ...e, message: { ...e.message, content: content as unknown as typeof e.message.content } })
-    }).catch(($, e, next) => {
-      if (next.called) return next(e)
+    }).catch(async ($, e, next) => {
+      if (next.called || (await isLogOnly($))) return next(e)
       const content = withhold(e.message.content as unknown as Block[])
       return next({ ...e, message: { ...e.message, content: content as unknown as typeof e.message.content } })
     })

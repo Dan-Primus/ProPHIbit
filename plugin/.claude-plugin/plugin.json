@@ -1,6 +1,6 @@
 {
   "name": "prophibit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Masks PHI in prompts, files and tool results before Claude sees them, using a central ProPHIbit server.",
   "userConfig": {
     "server_url": {

@@ -32,7 +32,7 @@ flowchart LR
 | **Plugin** | Sends content to the server and carries out its decision. Holds no detection rules. |
 | **ProPHIbit API** | The only address users connect to. Identifies the user, applies policy, calls Presidio, writes the log. |
 | **Presidio** | Finds and masks PHI. Reachable only from the API. |
-| **Log database** | Check records, original content and the audit trail, stored separately. |
+| **Log database** | Check records, original content and the audit trail. The audit trail has its own schema and permissions. |
 | **Admin site** | Web pages for the log viewer, dashboard and detection rules. Requires sign-in, and every view and change is recorded. |
 
 Presidio needs the API in front of it because it has no built-in sign-in, user identity or audit log.
@@ -113,7 +113,7 @@ The log is internal and records everything, including original content while `lo
 | Time, user, machine | Who and when |
 | Session ID, prompt ID | Link a prompt to the tool calls it caused |
 | Event, tool name | What was checked |
-| Action | `allowed`, `masked`, `blocked` or `error`. In log-only mode, `would_mask` and `would_block`. |
+| Action | `allowed`, `masked`, `blocked`, `overridden` or `error`. In log-only mode, `would_mask` and `would_block`. |
 | Finding types, positions and scores | Why |
 | Masked content | What was asked, with detected PHI removed |
 | Policy version, flag values, duration | Reproduce decisions and spot slow checks |
@@ -129,6 +129,7 @@ Flags live on the server and take effect without a plugin update.
 | Flag | Default | Effect |
 |---|---|---|
 | `log_only` | Off | Mask and block nothing, and log what would have happened. PHI reaches Claude. |
+| `allow_override` | Off | Let people send their own masked prompt or blocked image anyway. Each use is logged and audited before anything is sent. Never offered for tool results, because people may not know what is in them, or when a check fails, because it couldn't be recorded. |
 | `log_originals` | On | Store original content for new checks |
 | `log_masked_content` | On | Store masked content. When off, only the check details are kept. |
 | `log_allowed` | On | Log checks where nothing was found |
@@ -152,7 +153,7 @@ Each kind of data has its own period, set on the server. These are starting poin
 
 ### Viewing the log
 
-Viewing is through a web page on the server, never by direct database access.
+Viewing is through a web page on the server, never by direct database access, which the audit trail would not record. The lab has a read-only database login (`prophibit_reader`) for looking at made-up data. Leave it out at work.
 
 | Role | Can do |
 |---|---|
@@ -190,7 +191,8 @@ Alternatives considered:
 Design rules:
 - The application encrypts originals before saving them, with keys held outside the database, so a database administrator or stolen backup can't reveal them. This means **originals can't be searched**. Search runs on masked content and check details.
 - The dashboard reads counts and check details only, never prompt content. Give Power BI views with the same limits.
-- The audit trail goes in its own database. SQL Server's append-only ledger tables would make tampering evident, but they don't allow deleting rows, which conflicts with a retention period. Test this before choosing them.
+- The audit trail is in the same database, in its own `audit` schema. The server's login can read and add entries but not change or delete them. Expired ones are removed by a stored procedure that reads the retention setting itself. The server can still change that setting, so this limits mistakes and stolen logins but doesn't replace a copy elsewhere. Restoring the database to an earlier point also rolls back the audit trail.
+- SQL Server's append-only ledger tables would make tampering evident, but they don't allow deleting rows, which conflicts with a retention period. Test this before choosing them.
 - Use a free Developer edition in the lab. It isn't licensed for production, so work needs a licensed edition.
 
 ### Dashboard
@@ -250,6 +252,7 @@ Built:
 
 - **Rule editor:** PHI types, score per type, patterns, always-catch and always-ignore lists. Each person has their own draft.
 - **Test before publishing:** a draft runs against saved, made-up examples next to the rules in force. The page lists what changes and marks changes that could let PHI through. Publishing a draft that misses a known detail needs an explicit confirmation, which is audited.
+- **Try an image:** shows Presidio's own black-out of a picture. A trial only, with Presidio's rules rather than ProPHIbit's. In a test on 2026-12-19 it left record numbers and street addresses visible. Images sent to Claude aren't changed: Claude Code lets a plugin read or drop a pasted image, but not replace it.
 - **Versions:** each published policy is numbered, never changed, and recorded on every check. An old one can be published again. Every server asks the database for the newest version on each check, so a publish applies at once.
 - **Pattern safety:** every repeat in a new pattern needs a limit, and the pattern must pass a timed test on the ProPHIbit server before Presidio sees it. This catches the common kinds of slow pattern, not every kind.
 - **Placeholders of removed types** stay protected, because old conversations can still hold them.
@@ -271,7 +274,7 @@ The **Rule manager** role edits, tests and publishes rules. It doesn't grant acc
 - **Tools act on real data.** A command Claude runs can still read PHI and send it elsewhere. Only what returns to Claude is masked.
 - **Raw PHI goes to the server** so it can be checked. It also stores it while `log_originals` is on. It needs HTTPS and must be approved to handle PHI.
 - **Users can turn off an ordinary plugin.** At work it should be force-enabled through managed settings. How users are prevented from disabling it, and whether the URL can be preset, still needs checking.
-- **The server connects to SQL Server as `sa`** in the lab setup. Work needs a login limited to what the API does, so that it can't alter the audit trail's history.
+- **Database setup uses `sa`** in the lab. It runs in its own container (`db-setup`) and exits. The server itself uses `prophibit_app`, which can't alter tables or the audit trail's history. Work needs a dedicated setup login instead of `sa`.
 - **HTTPS isn't set up.** The lab server only accepts connections from its own PC.
 
 ## Alternative considered: LiteLLM gateway

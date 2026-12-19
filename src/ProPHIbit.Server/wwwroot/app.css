@@ -53,7 +53,7 @@ th, td { padding: 12px 10px; vertical-align: top; border-bottom: 1px solid var(-
 thead th { border-bottom: 2px solid var(--ink); white-space: nowrap; }
 .wide { width: 50%; min-width: 260px; }
 td.wide { overflow-wrap: anywhere; }
-#log-rows td:nth-child(3) { white-space: nowrap; }
+#log-rows td:nth-child(3), #log-rows td:nth-child(4) { white-space: nowrap; }
 .number { text-align: right; }
 #log-rows tr { cursor: pointer; }
 #log-rows tr:hover, #log-rows tr[aria-selected=true] { background: var(--sky); }
@@ -62,6 +62,7 @@ td.wide { overflow-wrap: anywhere; }
 .chip.masked { background: var(--cobalt); color: #fff; box-shadow: none; }
 .chip.blocked { background: var(--magenta); color: #fff; box-shadow: none; }
 .chip.would_mask { background: #fff; color: var(--cobalt); box-shadow: inset 0 0 0 2px var(--cobalt); }
+.chip.overridden { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
 .chip.would_block { background: #fff; color: var(--magenta); box-shadow: inset 0 0 0 2px var(--magenta); }
 .chip.error { background: var(--ink); color: #fff; box-shadow: none; }
 mark { background: var(--cobalt); color: #fff; padding: 1px 7px; font-size: 0.88em; font-weight: 600; white-space: nowrap; }
@@ -163,6 +164,10 @@ input[type=checkbox] { width: 22px; height: 22px; min-height: 0; flex: none; acc
 #rules-catch { display: grid; gap: 14px; }
 #rules-try { display: grid; gap: 8px; justify-items: start; }
 #rules-try-result { margin: 14px 0 6px; gap: 16px 32px; }
+
+#rules-image-result { display: grid; gap: 16px; margin: 14px 0 8px; }
+#rules-image-result canvas { display: block; max-width: 100%; height: auto; margin-top: 4px; border: 1px solid var(--line); }
+#rules-image-file { padding: 8px 12px; max-width: 100%; }
 
 /* Release notes and About */
 #notes-list, #about-parts { display: grid; gap: 32px; }

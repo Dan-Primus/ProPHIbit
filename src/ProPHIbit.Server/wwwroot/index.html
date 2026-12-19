@@ -84,10 +84,11 @@
         <div class="dates" hidden><label for="log-from">From</label><input id="log-from" type="date"></div>
         <div class="dates" hidden><label for="log-to">To</label><input id="log-to" type="date"></div>
         <div><label for="user">User</label><select id="user"><option value="">All users</option></select></div>
+        <div><label for="machine">Computer</label><select id="machine"><option value="">All computers</option></select></div>
         <div><label for="action">Action</label><select id="action">
           <option value="">All actions</option><option value="masked">Masked</option><option value="blocked">Blocked</option>
           <option value="would_mask">Would mask</option><option value="would_block">Would block</option>
-          <option value="allowed">Allowed</option><option value="error">Failed</option></select></div>
+          <option value="overridden">Overridden</option><option value="allowed">Allowed</option><option value="error">Failed</option></select></div>
         <div><label for="event">Source</label><select id="event">
           <option value="">All sources</option><option value="UserPromptSubmit">Prompts</option><option value="SlashCommand">Commands</option>
           <option value="Attachment">Attachments</option><option value="Media">Images and documents</option><option value="PostToolUse">Tool results</option><option value="PreToolUse">Tool calls</option></select></div>
@@ -98,7 +99,7 @@
     <div class="columns">
       <section class="list" aria-label="Checks">
         <div class="scroll"><table>
-          <thead><tr><th scope="col">Time</th><th scope="col">User</th><th scope="col">Source</th><th scope="col">Action</th><th scope="col" class="wide">Masked text</th><th scope="col" class="number">Found</th></tr></thead>
+          <thead><tr><th scope="col">Time</th><th scope="col">User</th><th scope="col">Computer</th><th scope="col">Source</th><th scope="col">Action</th><th scope="col" class="wide">Masked text</th><th scope="col" class="number">Found</th></tr></thead>
           <tbody id="log-rows"></tbody>
         </table></div>
         <p id="log-message" class="message" role="status"></p>
@@ -159,6 +160,13 @@
         <form id="rules-try"><label for="rules-try-text">Made-up text</label><textarea id="rules-try-text" rows="3" required maxlength="5000"></textarea><button>Try it</button></form>
         <div id="rules-try-result" class="pair" aria-live="polite"></div>
         <p class="quiet small">This text isn't logged or kept.</p>
+      </section>
+
+      <section><h2>Try an image</h2>
+        <p class="quiet">Shows what Presidio's own black-out would cover. It uses Presidio's rules, not yours, and is only a trial: ProPHIbit doesn't black out images sent to Claude.</p>
+        <form id="rules-image" class="inline"><div><label for="rules-image-file">Made-up image, PNG or JPEG</label><input id="rules-image-file" type="file" accept="image/png,image/jpeg" required></div><button>Try it</button></form>
+        <div id="rules-image-result" aria-live="polite"></div>
+        <p class="quiet small">This image isn't logged or kept.</p>
       </section>
 
       <section><h2>Test examples</h2>

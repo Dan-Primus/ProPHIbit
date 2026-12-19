@@ -5,33 +5,57 @@ name: prophibit
 # the @ and rebuild. `docker buildx imagetools inspect mcr.microsoft.com/presidio-analyzer:latest` shows the newest.
 x-analyzer: &analyzer mcr.microsoft.com/presidio-analyzer@sha256:286e3fa7f3a7426e775e8564fe1870f1ba8f999d3ab8bbb8cc46a44355d9d6e9
 x-anonymizer: &anonymizer mcr.microsoft.com/presidio-anonymizer@sha256:a10a12a2a613d13cf29d3ad3641e3258444dd8c90403dd644a0a114c472c2483
+x-image-redactor: &image-redactor mcr.microsoft.com/presidio-image-redactor@sha256:e49fd47bfc38d834f0856063b9f00cfb3c19866e8d61b061849baf6275139612
+
+x-server-build: &server-build
+  context: src/ProPHIbit.Server
+  additional_contexts:
+    history: .git # for the Release notes page
+  args:
+    ANALYZER_IMAGE: *analyzer
+    ANONYMIZER_IMAGE: *anonymizer
+    IMAGE_REDACTOR_IMAGE: *image-redactor
 
 services:
+  # Creates or updates the database and its logins, then exits. Only this one gets the administrator password.
+  db-setup:
+    build: *server-build
+    command: [setup-database]
+    networks: [private]
+    environment:
+      ConnectionStrings__Setup: "Server=sql;Database=ProPHIbit;User Id=sa;Password=${MSSQL_SA_PASSWORD:?run setup.ps1 first};TrustServerCertificate=true"
+      AppPassword: "${PROPHIBIT_DB_PASSWORD:?run setup.ps1 first}"
+      ReaderPassword: "${PROPHIBIT_READER_PASSWORD:?run setup.ps1 first}"
+    depends_on:
+      sql: { condition: service_healthy }
+
   api:
-    build:
-      context: src/ProPHIbit.Server
-      additional_contexts:
-        history: .git # for the Release notes page
-      args:
-        ANALYZER_IMAGE: *analyzer
-        ANONYMIZER_IMAGE: *anonymizer
+    build: *server-build
     restart: unless-stopped
     ports:
       - "127.0.0.1:5080:8080" # plain HTTP, so this PC only. Add HTTPS before opening it up.
     networks: [public, private]
     environment:
-      ConnectionStrings__Log: "Server=sql;Database=ProPHIbit;User Id=sa;Password=${MSSQL_SA_PASSWORD:?run setup.ps1 first};TrustServerCertificate=true"
-      ConnectionStrings__Audit: "Server=sql;Database=ProPHIbitAudit;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=true"
+      ConnectionStrings__Database: "Server=sql;Database=ProPHIbit;User Id=prophibit_app;Password=${PROPHIBIT_DB_PASSWORD};TrustServerCertificate=true"
       DataKey: "${PROPHIBIT_DATA_KEY:?run setup.ps1 first}"
       Presidio__Analyzer: http://analyzer:3000
       Presidio__Anonymizer: http://anonymizer:3000
+      Presidio__ImageRedactor: http://image-redactor:3000
     depends_on:
-      sql: { condition: service_healthy }
+      db-setup: { condition: service_completed_successfully }
       analyzer: { condition: service_started }
       anonymizer: { condition: service_started }
 
-  # For the test scripts: the same server with its own databases, so tests never touch the real rules or log.
+  # For the test scripts: the same server with its own database, so tests never touch the real rules or log.
   # docker compose --profile test up -d --build api-test
+  db-setup-test:
+    extends: db-setup
+    profiles: [test]
+    environment:
+      ConnectionStrings__Setup: "Server=sql;Database=ProPHIbitTest;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=true"
+    depends_on:
+      db-setup: { condition: service_completed_successfully } # one at a time, because they share the logins
+
   api-test:
     extends: api
     profiles: [test]
@@ -39,8 +63,9 @@ services:
     ports: !override
       - "127.0.0.1:5081:8080"
     environment:
-      ConnectionStrings__Log: "Server=sql;Database=ProPHIbitTest;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=true"
-      ConnectionStrings__Audit: "Server=sql;Database=ProPHIbitAuditTest;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=true"
+      ConnectionStrings__Database: "Server=sql;Database=ProPHIbitTest;User Id=prophibit_app;Password=${PROPHIBIT_DB_PASSWORD};TrustServerCertificate=true"
+    depends_on:
+      db-setup-test: { condition: service_completed_successfully }
 
   analyzer:
     image: *analyzer
@@ -51,6 +76,14 @@ services:
 
   anonymizer:
     image: *anonymizer
+    restart: unless-stopped
+    networks: [private]
+    environment:
+      GUNICORN_CMD_ARGS: --no-control-socket
+
+  # Only for "Try an image" on the Rules page. Everything else works without it.
+  image-redactor:
+    image: *image-redactor
     restart: unless-stopped
     networks: [private]
     environment:

@@ -26,7 +26,7 @@ public sealed class RuleStore(IConfiguration config, Store store, PresidioClient
 {
     public const int MaxExamples = 500;
 
-    private readonly string _log = config.GetConnectionString("Log")!;
+    private readonly string _database = config.GetConnectionString("Database")!;
     private sealed record Loaded(int Id, Policy Policy);
     private sealed record SeedCases(string[] Ordinary, SeedCase[] Phi);
     private sealed record SeedCase(string Text, string[] MustMask);
@@ -36,7 +36,7 @@ public sealed class RuleStore(IConfiguration config, Store store, PresidioClient
     /// <summary>The rules in force. The database is asked every time, so a publish applies to the next check on every server.</summary>
     public async Task<Policy> GetCurrentAsync(CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         var id = await db.ExecuteScalarAsync<int>(new CommandDefinition("SELECT MAX(Id) FROM dbo.Policies", cancellationToken: ct));
         if (_current is { } held && held.Id == id) return held.Policy;
 
@@ -59,7 +59,7 @@ public sealed class RuleStore(IConfiguration config, Store store, PresidioClient
     /// <summary>On an empty database, starts with the rules and examples that ship with the server.</summary>
     public async Task SeedAsync(string policyPath, string casesPath)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         if (await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.Policies") > 0) return;
         var policy = Policy.Load(policyPath);
         var cases = JsonSerializer.Deserialize<SeedCases>(await File.ReadAllTextAsync(casesPath), Policy.Json)!;
@@ -99,7 +99,7 @@ public sealed class RuleStore(IConfiguration config, Store store, PresidioClient
         if (problems.Count > 0) return problems;
 
         // Patterns that have been in force before are allowed, so an old version can always be published again.
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         var trusted = (await db.QueryAsync<string>(new CommandDefinition(
             "SELECT DISTINCT p.regex FROM dbo.Policies CROSS APPLY OPENJSON(Json, '$.patterns') WITH (regex nvarchar(500)) p", cancellationToken: ct))).ToHashSet();
         for (var i = 0; i < draft.Patterns.Length; i++)
@@ -146,14 +146,14 @@ public sealed class RuleStore(IConfiguration config, Store store, PresidioClient
 
     public async Task<IReadOnlyList<RuleVersion>> GetVersionsAsync(CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         return (await db.QueryAsync<RuleVersion>(new CommandDefinition(
             "SELECT TOP (100) Version, At, PublishedBy, Note FROM dbo.Policies ORDER BY Id DESC", cancellationToken: ct))).AsList();
     }
 
     public async Task<Policy?> GetVersionAsync(string version, CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         var json = await db.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             "SELECT Json FROM dbo.Policies WHERE Version = @version", new { version }, cancellationToken: ct));
         return json is null ? null : Parse(json);
@@ -162,7 +162,7 @@ public sealed class RuleStore(IConfiguration config, Store store, PresidioClient
     /// <summary>Puts a draft into force. Returns null if someone else published since it was based.</summary>
     public async Task<string?> PublishAsync(Policy draft, string basedOn, string actor, string note, string auditDetail, CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         var versions = (await db.QueryAsync<string>(new CommandDefinition(
@@ -184,14 +184,14 @@ public sealed class RuleStore(IConfiguration config, Store store, PresidioClient
 
     public async Task<(string Json, string BasedOn)?> GetDraftAsync(string user, CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         return await db.QuerySingleOrDefaultAsync<(string, string)?>(new CommandDefinition(
             "SELECT Json, BasedOn FROM dbo.PolicyDrafts WHERE UserName = @user", new { user }, cancellationToken: ct));
     }
 
     public async Task SaveDraftAsync(string user, Policy draft, string basedOn, CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         await db.ExecuteAsync(new CommandDefinition("""
             UPDATE dbo.PolicyDrafts SET Json = @json, BasedOn = @basedOn WHERE UserName = @user;
             IF @@ROWCOUNT = 0 INSERT dbo.PolicyDrafts (UserName, Json, BasedOn) VALUES (@user, @json, @basedOn);
@@ -200,7 +200,7 @@ public sealed class RuleStore(IConfiguration config, Store store, PresidioClient
 
     public async Task DeleteDraftAsync(string user, CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         await db.ExecuteAsync(new CommandDefinition("DELETE dbo.PolicyDrafts WHERE UserName = @user", new { user }, cancellationToken: ct));
     }
 
@@ -208,7 +208,7 @@ public sealed class RuleStore(IConfiguration config, Store store, PresidioClient
 
     public async Task<IReadOnlyList<Example>> GetExamplesAsync(CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         return [.. (await db.QueryAsync<(int Id, string Text, string MustMask)>(new CommandDefinition(
             "SELECT Id, Text, MustMask FROM dbo.Examples ORDER BY Id DESC", cancellationToken: ct)))
             .Select(e => new Example(e.Id, e.Text, JsonSerializer.Deserialize<string[]>(e.MustMask)!))];
@@ -217,7 +217,7 @@ public sealed class RuleStore(IConfiguration config, Store store, PresidioClient
     public async Task<bool> AddExampleAsync(string text, string[] mustMask, string user, CancellationToken ct)
     {
         await store.AuditAsync(user, "example_added", $"must_mask={mustMask.Length}");
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         return await db.ExecuteAsync(new CommandDefinition(
             "INSERT dbo.Examples (Text, MustMask, AddedBy) SELECT @text, @json, @user WHERE (SELECT COUNT(*) FROM dbo.Examples) < @MaxExamples",
             new { text, json = JsonSerializer.Serialize(mustMask), user, MaxExamples }, cancellationToken: ct)) == 1;
@@ -226,7 +226,7 @@ public sealed class RuleStore(IConfiguration config, Store store, PresidioClient
     public async Task DeleteExampleAsync(int id, string user, CancellationToken ct)
     {
         await store.AuditAsync(user, "example_removed", $"example={id}");
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         await db.ExecuteAsync(new CommandDefinition("DELETE dbo.Examples WHERE Id = @id", new { id }, cancellationToken: ct));
     }
 }

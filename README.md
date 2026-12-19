@@ -14,7 +14,21 @@ Keeps PHI out of Claude Code. See [docs/architecture.md](docs/architecture.md) f
 
 Other server commands: `disable-user <name>` and `purge`.
 
+To update an older setup, run `.\setup.ps1` again first. It adds any missing database passwords to `.env` and changes nothing else.
+
 Back up `PROPHIBIT_DATA_KEY`. Without it, stored originals can't be read.
+
+## Database
+
+Everything is in one SQL Server database, `ProPHIbit`. The test server uses `ProPHIbitTest`. The `db-setup` container creates or updates the tables and logins each time the server is started with `docker compose up`, then exits.
+
+| Login | Password in `.env` | Can do |
+|---|---|---|
+| `prophibit_app` | `PROPHIBIT_DB_PASSWORD` | Used by the server. Reads and writes the main tables. Can add audit entries, but not change or delete them. |
+| `prophibit_reader` | `PROPHIBIT_READER_PASSWORD` | Read only, for tools such as SSMS |
+| `sa` | `MSSQL_SA_PASSWORD` | Everything. Only for setup. |
+
+SQL Server can't be reached from outside Docker unless you add a port in a `compose.override.yaml`.
 
 ## Website: dashboard, log and rules
 
@@ -33,13 +47,14 @@ This prints a generated password once. Save it in a password manager. Running it
 
 Everyone who can sign in also sees **Release notes**, which lists the commits, and **About**, which lists every dependency and its version. Both are filled in when the server is built with Docker, so a commit shows up after the next build.
 
-To test a change, start the test server, which has its own databases, and run the scripts:
+To test a change, start the test server, which has its own database, and run the scripts:
 
 1. `docker compose --profile test up -d --build api-test`
 2. `.\test-site.ps1`
 3. `.\test-rules.ps1`, at least a minute later because of the sign-in limit
 4. `.\tests\test-fhir.ps1`
-5. `docker compose --profile test stop api-test`
+5. `.\tests\test-database.ps1`
+6. `docker compose --profile test stop api-test`
 
 ## Plugin
 
@@ -56,6 +71,16 @@ docker compose exec api dotnet ProPHIbit.Server.dll set-setting log_only 1
 ```
 
 Nothing is masked or blocked, **so PHI reaches Claude**. The log shows "Would mask" and "Would block" instead. It applies to everyone using the server from their next prompt. Use `0` to enforce again.
+
+### Override
+
+```powershell
+docker compose exec api dotnet ProPHIbit.Server.dll set-setting allow_override 1
+```
+
+Off by default. When on, the plugin asks before it masks a typed prompt or blocks an image or document you attached, and **Override** sends the original. It also offers Override when Claude tries to write a placeholder. Meant for made-up data: an override sends real PHI just as easily. Each one shows as "Overridden" in the log and goes in the audit trail.
+
+There is no override for what Claude fetches, such as files and query results, for slash commands, or when a check fails. Needs plugin 0.3.0 or later.
 
 ## Detection rules
 
@@ -81,5 +106,6 @@ All `/v1` calls need `Authorization: Bearer <token>`.
 | `GET /health` | Is the server ready? |
 | `GET /mode` | Is log-only mode on? Needs no token. |
 | `POST /v1/check` | Check content. `action` is `allow`, `mask` or `block`. Anything other than a 200 response means "block". |
+| `POST /v1/override` | Record that the person sent their own masked or blocked content anyway: `{"check_id": "..."}` |
 | `GET /v1/admin/settings` | Feature flags and retention periods |
 | `PUT /v1/admin/settings/{name}` | Change one: `{"value": 0}` |

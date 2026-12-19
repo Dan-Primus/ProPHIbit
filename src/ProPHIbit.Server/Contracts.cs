@@ -6,7 +6,9 @@ public sealed record CheckRequest(
 public sealed record FindingCount(string Type, int Count);
 
 public sealed record CheckResponse(
-    Guid CheckId, string Action, string? MaskedContent, IReadOnlyList<FindingCount> Findings, string PolicyVersion, bool LogOnly);
+    Guid CheckId, string Action, string? MaskedContent, IReadOnlyList<FindingCount> Findings, string PolicyVersion, bool LogOnly, bool CanOverride);
+
+public sealed record OverrideRequest(Guid CheckId);
 
 /// <summary>One detection. Property names match Presidio's JSON.</summary>
 public sealed record Finding(string EntityType, int Start, int End, double Score);

@@ -8,13 +8,13 @@ const LABELS = {
   PERSON: 'Name', PATIENT_DATE: 'Date', PHONE_NUMBER: 'Phone', EMAIL_ADDRESS: 'Email', MRN: 'Record no.',
   US_SSN: 'SSN', US_DRIVER_LICENSE: 'Driver license', US_PASSPORT: 'Passport', US_BANK_NUMBER: 'Bank account', MEDICAL_LICENSE: 'Medical license'
 };
-const ACTIONS = { allowed: 'Allowed', masked: 'Masked', blocked: 'Blocked', would_mask: 'Would mask', would_block: 'Would block', error: 'Failed' };
+const ACTIONS = { allowed: 'Allowed', masked: 'Masked', blocked: 'Blocked', would_mask: 'Would mask', would_block: 'Would block', overridden: 'Overridden', error: 'Failed' };
 const AUDIT = {
   signed_in: 'Signed in', signed_out: 'Signed out', sign_in_failed: 'Failed sign-in', log_searched: 'Searched the log',
   record_opened: 'Opened a check', original_revealed: 'Revealed an original', audit_viewed: 'Viewed the audit trail',
   site_user_saved: 'Saved a website account', site_user_disabled: 'Disabled a website account',
   user_token_issued: 'Issued a plugin token', user_disabled: 'Disabled a plugin user',
-  dashboard_viewed: 'Viewed the dashboard', rules_published: 'Published rules', example_added: 'Added a test example', example_removed: 'Removed a test example', setting_changed: 'Changed a setting', retention_purge: 'Deleted expired data'
+  dashboard_viewed: 'Viewed the dashboard', rules_published: 'Published rules', example_added: 'Added a test example', example_removed: 'Removed a test example', check_overridden: 'Overrode a check', setting_changed: 'Changed a setting', retention_purge: 'Deleted expired data'
 };
 let me = null, logQuery = null, auditQuery = null, lastLog = null, lastAudit = null, opened = 0, selected = null, openNext = null, dashTicket = 0, revealTimer, idleTimer;
 
@@ -59,7 +59,7 @@ function showSignIn(message) {
   clearDetail();
   // Nothing from the log stays in the page after the session ends.
   dashTicket++; openNext = null; rules.clear();
-  for (const id of ['log-rows', 'audit-rows', 'log-total', 'log-updated', 'dash-summary', 'dash-bars', 'dash-table', 'dash-facts', 'dash-types', 'dash-sources', 'dash-close', 'user', 'dash-user']) $(id).replaceChildren();
+  for (const id of ['log-rows', 'audit-rows', 'log-total', 'log-updated', 'dash-summary', 'dash-bars', 'dash-table', 'dash-facts', 'dash-types', 'dash-sources', 'dash-close', 'user', 'machine', 'dash-user']) $(id).replaceChildren();
   $('log-filters').reset(); $('audit-filters').reset(); $('dash-filters').reset();
   $('dash-title').textContent = 'Dashboard'; $('log-title').textContent = 'Log'; $('dash-mode').hidden = true; hideTip();
   $('site').hidden = true; $('sign-in').hidden = false;
@@ -76,8 +76,9 @@ async function start(user) {
   for (const name of ['log', 'audit']) syncDates(name);
   resetIdle();
   if (me.can_read_log) {
-    const users = await call('log/users');
+    const [users, machines] = await Promise.all([call('log/users'), call('log/machines')]);
     for (const id of ['user', 'dash-user']) $(id).replaceChildren(el('option', { value: '' }, 'All users'), ...users.map(u => el('option', { value: u }, u)));
+    $('machine').replaceChildren(el('option', { value: '' }, 'All computers'), ...machines.map(m => el('option', { value: m }, m)));
   }
   route();
 }
@@ -153,7 +154,7 @@ function period(name) {
 async function loadLog({ older = false, refresh = false } = {}) {
   const message = $('log-message'), button = $('log-older');
   if (!older) {
-    logQuery = { ...period('log'), text: $('text').value, user: $('user').value, action: $('action').value, event: $('event').value };
+    logQuery = { ...period('log'), text: $('text').value, user: $('user').value, machine: $('machine').value, action: $('action').value, event: $('event').value };
     if (!refresh) {
       lastLog = null;
       clearDetail();
@@ -185,7 +186,7 @@ async function loadLog({ older = false, refresh = false } = {}) {
 
 function logRow(check) {
   const row = el('tr', {},
-    el('td', {}, el('button', { type: 'button' }, when(check.at))), el('td', {}, check.user_name), el('td', {}, source(check)),
+    el('td', {}, el('button', { type: 'button' }, when(check.at))), el('td', {}, check.user_name), el('td', {}, check.machine ?? ''), el('td', {}, source(check)),
     el('td', {}, chip(check.action)),
     el('td', { className: 'wide' }, ...(check.preview === null ? [el('span', { className: 'quiet' }, 'Text not stored')] : withMarks(check.preview))),
     el('td', { className: 'number' }, String(check.found)));
@@ -222,6 +223,7 @@ async function openCheck(id) {
   $('detail').replaceChildren(
     el('div', { className: 'detail-title' }, el('h2', {}, source(check)), chip(check.action)),
     ...(check.log_only && check.action.startsWith('would') ? [el('p', { className: 'logged-only' }, 'Log only: nothing was masked or blocked. Claude got the original.')] : []),
+    ...(check.action === 'overridden' ? [el('p', { className: 'logged-only' }, check.event === 'PreToolUse' ? 'Overridden: this was blocked, and the person chose to allow it.' : 'Overridden: the person chose to send the original, so Claude got it.')] : []),
     check.masked_content === null ? el('p', { className: 'quiet' }, check.action === 'error' ? (check.log_only ? 'This check failed. In log-only mode Claude still got the original.' : 'This check failed, so nothing was sent to Claude.') : 'The text of this check wasn\'t stored.')
       : textBox(check.masked_content, withMarks),
     facts,
@@ -265,7 +267,7 @@ function revealForm(check) {
 }
 
 $('log-filters').addEventListener('submit', e => { e.preventDefault(); loadLog(); });
-for (const id of ['user', 'action', 'event']) $(id).addEventListener('change', () => loadLog());
+for (const id of ['user', 'machine', 'action', 'event']) $(id).addEventListener('change', () => loadLog());
 $('log-period').addEventListener('change', () => { if ($('log-period').value !== 'pick') loadLog(); });
 $('log-older').addEventListener('click', () => loadLog({ older: true }));
 $('log-refresh').addEventListener('click', () => loadLog({ refresh: true }));
@@ -300,8 +302,8 @@ async function loadDashboard() {
     for (const { bar, action, count } of data.bars) { bars[bar].n[action] = count; bars[bar].total += count; }
     for (const bar of bars) {
       const n = name => bar.n[name] ?? 0;
-      Object.assign(bar, { masked: n('masked'), passed: n('would_mask'), blocked: n('blocked'), failed: n('error'), wouldBlock: n('would_block') });
-      bar.found = bar.masked + bar.passed;
+      Object.assign(bar, { masked: n('masked'), passed: n('would_mask'), blocked: n('blocked'), failed: n('error'), wouldBlock: n('would_block'), overridden: n('overridden'), overriddenBlock: n('overridden_block') });
+      bar.found = bar.masked + bar.passed + bar.overridden;
     }
     const sum = key => bars.reduce((total, bar) => total + bar[key], 0);
     drawSummary(sum);
@@ -335,6 +337,7 @@ function drawSummary(sum) {
   if (total) text.push(`${number(found)} of ${number(total)} checks had PHI.`);
   if (sum('masked')) text.push(`${number(sum('masked'))} ${sum('masked') === 1 ? 'was' : 'were'} masked before Claude saw ${sum('masked') === 1 ? 'it' : 'them'}.`);
   if (sum('blocked')) text.push(`Another ${number(sum('blocked'))} ${sum('blocked') === 1 ? 'was' : 'were'} blocked.`);
+  if (sum('overridden')) text.push(`${number(sum('overridden'))} reached Claude because someone chose Override.`);
   const logOnly = [...(passed ? [`${number(passed)} reached Claude unmasked`] : []), ...(sum('wouldBlock') ? [`${number(sum('wouldBlock'))} would have been blocked`] : [])];
   if (logOnly.length) text.push(`In log-only mode, ${logOnly.join(' and ')}.`);
   $('dash-summary').textContent = text.join(' ');
@@ -380,7 +383,7 @@ function showTip(i) {
   const bar = bars[i], node = $('dash-bars').children[i], tip = $('dash-tip');
   const line = (name, count) => el('div', {}, el('span', {}, name), el('b', {}, number(count)));
   node.classList.add('on');
-  tip.replaceChildren(el('div', {}, bar.name), line('Checks', bar.total), line('PHI found', bar.found), ...[['Masked', bar.masked], ['Passed, log only', bar.passed], ['Blocked', bar.blocked],
+  tip.replaceChildren(el('div', {}, bar.name), line('Checks', bar.total), line('PHI found', bar.found), ...[['Masked', bar.masked], ['Passed, log only', bar.passed], ['Overridden', bar.overridden + bar.overriddenBlock], ['Blocked', bar.blocked],
     ['Would block', bar.wouldBlock], ['Failed', bar.failed]].filter(r => r[1]).map(r => line(...r)));
   tip.hidden = false;
   // Beside the bar, on whichever side has room.

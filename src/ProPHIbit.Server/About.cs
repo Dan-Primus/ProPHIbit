@@ -21,7 +21,8 @@ public static class About
     // These can't change while the server runs.
     private static readonly Lazy<Commit[]> Commits = new(ReadCommits);
     private static readonly Lazy<Part[]> Server = new(ReadServer);
-    private static readonly Lazy<Part[]> Presidio = new(() => [ReadPresidio("Presidio analyzer", "analyzer"), ReadPresidio("Presidio anonymizer", "anonymizer")]);
+    private static readonly Lazy<Part[]> Presidio = new(() => [ReadPresidio("Presidio analyzer", "analyzer"), ReadPresidio("Presidio anonymizer", "anonymizer"),
+        ReadPresidio("Presidio image redactor", "image-redactor")]);
 
     public static void MapAbout(this RouteGroupBuilder signedIn)
     {
@@ -29,7 +30,7 @@ public static class About
 
         signedIn.MapGet("/about", async (IConfiguration config, CancellationToken ct) =>
         {
-            await using var db = new SqlConnection(config.GetConnectionString("Log"));
+            await using var db = new SqlConnection(config.GetConnectionString("Database"));
             var sql = await db.QuerySingleAsync<(string Version, string Edition)>(new CommandDefinition(
                 "SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128)), CAST(SERVERPROPERTY('Edition') AS nvarchar(128))", cancellationToken: ct));
             var latest = Commits.Value.FirstOrDefault();

@@ -47,9 +47,9 @@ globalThis.rulesPage = ({ $, el, label, withMarks, call, when }) => {
     ticket++;
     clearTimeout(saveTimer);
     page = draft = null;
-    for (const id of ['rules-summary', 'rules-message', 'rules-types', 'rules-patterns', 'rules-catch', 'rules-versions', 'rules-examples', 'rules-try-result', 'rules-changes', 'rules-differences', 'rules-scores', 'rules-problem-list'])
+    for (const id of ['rules-summary', 'rules-message', 'rules-types', 'rules-patterns', 'rules-catch', 'rules-versions', 'rules-examples', 'rules-try-result', 'rules-image-result', 'rules-changes', 'rules-differences', 'rules-scores', 'rules-problem-list'])
       $(id).replaceChildren();
-    for (const id of ['rules-ignore', 'rules-try-text', 'rules-note', 'example-text', 'example-parts', 'rules-new-type']) $(id).value = '';
+    for (const id of ['rules-ignore', 'rules-try-text', 'rules-note', 'rules-image-file', 'example-text', 'example-parts', 'rules-new-type']) $(id).value = '';
     hideResult();
   }
 
@@ -271,6 +271,30 @@ globalThis.rulesPage = ({ $, el, label, withMarks, call, when }) => {
     run(e.target.querySelector('button'), 'Trying…', 'rules/try', { rules: draft, text: $('rules-try-text').value },
       data => $('rules-try-result').replaceChildren(...(isChanged ? [show('In force now', data.now), show('This draft', data.draft)] : [show('Result', data.now)])),
       error => $('rules-try-result').replaceChildren(el('p', { className: 'bad' }, [error.message, ...(error.problems ?? [])].join(' '))));
+  });
+
+  // Drawn on a canvas, because the page's security policy allows no images from outside the server.
+  async function picture(name, blob) {
+    const image = await createImageBitmap(blob);
+    const canvas = el('canvas', { width: image.width, height: image.height });
+    canvas.getContext('2d').drawImage(image, 0, 0);
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', name);
+    return el('div', {}, el('b', {}, name), canvas);
+  }
+  $('rules-image').addEventListener('submit', async e => {
+    e.preventDefault();
+    const file = $('rules-image-file').files[0], result = $('rules-image-result'), submit = e.target.querySelector('button'), mine = ticket;
+    if (!file) return;
+    submit.disabled = true;
+    result.replaceChildren(el('p', {}, 'Trying…'));
+    try {
+      if (file.size > 2_500_000) throw new Error('Choose a PNG or JPEG image of up to 2.5 MB.');
+      const data = await call('rules/try-image', { image: new Uint8Array(await file.arrayBuffer()).toBase64() });
+      const pictures = [await picture('Blacked out', new Blob([Uint8Array.fromBase64(data.image)])), await picture('Original', file)];
+      if (mine === ticket) result.replaceChildren(...pictures);
+    } catch (error) { if (mine === ticket) result.replaceChildren(el('p', { className: 'bad' }, error.message)); }
+    finally { submit.disabled = false; }
   });
 
   $('example-form').addEventListener('submit', async e => {

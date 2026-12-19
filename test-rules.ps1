@@ -1,5 +1,5 @@
 # End-to-end test of the rules page: drafts, safety checks, publishing and going back. Made-up data only.
-# It publishes rules, so it runs against the test server, which has its own databases:
+# It publishes rules, so it runs against the test server, which has its own database:
 #   docker compose --profile test up -d --build api-test
 param([string]$Url = 'http://127.0.0.1:5081', [string]$Service = 'api-test')
 $script:failed = 0
@@ -64,7 +64,7 @@ try {
         Test-That "$path is refused to an investigator" ((Invoke-Site $path $null $investigator).Status -eq 403)
         Test-That "$path is refused to an administrator" ((Invoke-Site $path $null $administrator).Status -eq 403)
     }
-    foreach ($path in 'draft', 'draft/discard', 'try', 'test', 'publish', 'examples', 'examples/1/remove') {
+    foreach ($path in 'draft', 'draft/discard', 'try', 'try-image', 'test', 'publish', 'examples', 'examples/1/remove') {
         Test-That "rules/$path is refused to an investigator" ((Invoke-Site "site/rules/$path" @{} $investigator).Status -eq 403)
     }
     Test-That 'a rule manager cannot read the log' ((Invoke-Site 'site/log/search' @{} $manager).Status -eq 403)
@@ -161,6 +161,26 @@ try {
     Test-That 'names are masked again' ((Send-Check 'Patient John Smith').masked_content -eq 'Patient <PERSON>')
     Test-That 'and the dropped type is still guarded' ((Send-Check '{"new_string":"<MEMBER_ID>"}' 'PreToolUse').action -eq 'block')
     Test-That 'an unknown version is not found' ((Invoke-Site 'site/rules/versions/nope' $null $manager).Status -eq 404)
+
+    Write-Host 'Try an image'
+    Add-Type -AssemblyName System.Drawing
+    function New-Image([string]$Text) {
+        $bitmap = New-Object Drawing.Bitmap 900, 120
+        $canvas = [Drawing.Graphics]::FromImage($bitmap); $canvas.Clear('White')
+        $canvas.DrawString($Text, (New-Object Drawing.Font 'Arial', 18), [Drawing.Brushes]::Black, 20, 40)
+        $stream = New-Object IO.MemoryStream; $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+        return , $stream.ToArray()
+    }
+    function Get-Black([byte[]]$Bytes) {
+        $bitmap = New-Object Drawing.Bitmap (New-Object IO.MemoryStream (, $Bytes))
+        $n = 0; for ($x = 0; $x -lt $bitmap.Width; $x += 4) { for ($y = 0; $y -lt $bitmap.Height; $y += 4) { $p = $bitmap.GetPixel($x, $y); if ($p.R + $p.G + $p.B -lt 30) { $n++ } } }
+        return $n
+    }
+    $image = New-Image 'Patient John Smith was seen today'
+    $r = Invoke-Site 'site/rules/try-image' @{ image = [Convert]::ToBase64String($image) } $manager
+    Test-That 'a name is blacked out' ($r.Status -eq 200 -and (Get-Black ([Convert]::FromBase64String($r.Data.image))) -gt (Get-Black $image) + 100) $r.Status
+    Test-That 'a file that is not an image is refused' ((Invoke-Site 'site/rules/try-image' @{ image = [Convert]::ToBase64String([byte[]](1..50)) } $manager).Status -eq 400)
+    Test-That 'a broken image is refused' ((Invoke-Site 'site/rules/try-image' @{ image = [Convert]::ToBase64String($image[0..60]) } $manager).Status -eq 400)
 
     Write-Host 'Examples'
     Test-That 'a part that is not in the text is refused' ((Invoke-Site 'site/rules/examples' @{ text = 'Call Ann'; must_mask = @('Bob') } $manager).Status -eq 400)

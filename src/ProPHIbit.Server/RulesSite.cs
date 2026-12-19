@@ -6,6 +6,7 @@ namespace ProPHIbit.Server;
 public static class RulesSite
 {
     private sealed record RulesBody(JsonElement Rules, string? BasedOn, string? Text, string? Note, bool AcceptMisses);
+    private sealed record ImageBody(byte[]? Image);
     private sealed record ExampleBody(string? Text, string[]? MustMask);
 
     public static void MapRules(this RouteGroupBuilder signedIn)
@@ -51,6 +52,21 @@ public static class RulesSite
             if (Read(body, current) is not { } draft) return Invalid("The rules are incomplete.");
             if (await store.CheckAsync(draft, current, ct) is { Count: > 0 } problems) return Invalid("Fix these first.", problems);
             return Results.Ok(new { now = await store.MaskAsync(current, body.Text, ct), draft = await store.MaskAsync(draft, body.Text, ct) });
+        });
+
+        // A trial of Presidio's black-out. Like the text above, the image is never logged or stored.
+        rules.MapPost("/try-image", async (ImageBody body, PresidioClient presidio, CancellationToken ct) =>
+        {
+            if (body.Image is not { Length: > 0 and <= MaxImageBytes } image || !(image.AsSpan().StartsWith(Png) || image.AsSpan().StartsWith(Jpeg)))
+                return Invalid("Choose a PNG or JPEG image of up to 2.5 MB.");
+            try
+            {
+                return await presidio.BlackOutAsync(image, ct) is { } result ? Results.Ok(new { image = result }) : Invalid("Presidio couldn't read that image.");
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                return Results.Json(new { error = "The image checker isn't answering. It may still be starting, so try again in a minute." }, statusCode: 503);
+            }
         });
 
         rules.MapPost("/test", async (RulesBody body, RuleStore store, CancellationToken ct) =>
@@ -104,6 +120,9 @@ public static class RulesSite
         });
     }
 
+    private const int MaxImageBytes = 2_500_000;
+    private static ReadOnlySpan<byte> Png => [0x89, 0x50, 0x4E, 0x47];
+    private static ReadOnlySpan<byte> Jpeg => [0xFF, 0xD8, 0xFF];
     private const string Conflict = "Someone published new rules while you were editing. Discard your draft to start from them.";
 
     private static Policy? Read(RulesBody body, Policy current) =>

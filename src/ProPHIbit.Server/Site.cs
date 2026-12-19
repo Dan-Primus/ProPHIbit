@@ -12,7 +12,7 @@ public static class Site
     private const string Scheme = CookieAuthenticationDefaults.AuthenticationScheme;
     private const string SignInLimit = "sign-in";
     private static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(30), SessionLimit = TimeSpan.FromHours(8);
-    private static readonly string[] Actions = ["allowed", "masked", "blocked", "would_mask", "would_block", "error"];
+    private static readonly string[] Actions = ["allowed", "masked", "blocked", "would_mask", "would_block", "overridden", "error"];
     private static readonly string[] Events = ["UserPromptSubmit", "SlashCommand", "PreToolUse", "PostToolUse", "Attachment", "Media"];
 
     public static void AddSite(this IServiceCollection services)
@@ -112,12 +112,13 @@ public static class Site
             Current(context.HttpContext).CanReadLog ? next(context) : new(Results.StatusCode(403)));
 
         log.MapGet("/users", (SiteStore reader, CancellationToken ct) => reader.GetLoggedUsersAsync(ct));
+        log.MapGet("/machines", (SiteStore reader, CancellationToken ct) => reader.GetLoggedMachinesAsync(ct));
 
         // Search text and reasons can hold PHI, and the audit trail is kept for years, so they are masked first.
         log.MapPost("/search", async (LogQuery body, HttpContext http, SiteStore reader, Store store, RuleStore rules) =>
         {
-            var query = body with { Text = Clean(body.Text), User = Clean(body.User), Action = Clean(body.Action), Event = Clean(body.Event) };
-            if (query.Text?.Length > 200 || query.User?.Length > 128
+            var query = body with { Text = Clean(body.Text), User = Clean(body.User), Machine = Clean(body.Machine), Action = Clean(body.Action), Event = Clean(body.Event) };
+            if (query.Text?.Length > 200 || query.User?.Length > 128 || query.Machine?.Length > 128
                 || (query.Action is not null && !Actions.Contains(query.Action))
                 || (query.Event is not null && !Events.Contains(query.Event))
                 || (query.BeforeAt is null) != (query.BeforeId is null))
@@ -129,6 +130,7 @@ public static class Site
             var parts = new List<string> { $"{rows.Count} shown", Period(query.From, query.To) };
             if (query.BeforeAt is { } before) parts.Add($"older than {Time(before)}");
             if (query.User is not null) parts.Add($"user={query.User}");
+            if (query.Machine is not null) parts.Add($"computer={query.Machine}");
             if (query.Action is not null) parts.Add($"action={query.Action}");
             if (query.Event is not null) parts.Add($"source={query.Event}");
             if (query.Text is not null) parts.Add($"text=\"{await rules.MaskAsync(query.Text, ct)}\"");

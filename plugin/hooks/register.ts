@@ -2,6 +2,8 @@ import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
 type CheckEvent = 'UserPromptSubmit' | 'SlashCommand' | 'PreToolUse' | 'PostToolUse' | 'Attachment' | 'Media'
 type Verdict = {
+  check_id?: string
+  can_override?: boolean
   action: 'allow' | 'mask' | 'block'
   masked_content: string | null
   findings: { type: string; count: number }[]
@@ -23,11 +25,11 @@ const ENGINE_ROWS = new Set([
 ])
 
 // Raw PHI goes to this address, so plain http is accepted only for this PC.
-function checkUrl(value: unknown): string {
+function apiUrl(value: unknown, call: 'check' | 'override'): string {
   const url = new URL(String(value))
   const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLocal)) throw new Error('the server URL must use https')
-  return `${url.href.replace(/\/+$/, '')}/v1/check`
+  return `${url.href.replace(/\/+$/, '')}/v1/${call}`
 }
 
 // Log-only mode is set on the server. The last answer is kept for when the server can't be reached:
@@ -52,7 +54,7 @@ async function passUnchecked($: EngineInterface, error: unknown): Promise<boolea
 async function check($: EngineInterface, options: PluginOptions, event: CheckEvent, content: string, toolName?: string): Promise<Verdict> {
   if (!options.server_url || !options.api_token) throw new Error('the server URL or access token is not set')
   const [session, info, machine] = await Promise.all([$.session.id(), $.session.info(), $.env.get('COMPUTERNAME')])
-  const response = await $.http.fetch(checkUrl(options.server_url), {
+  const response = await $.http.fetch(apiUrl(options.server_url, 'check'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${String(options.api_token)}` },
     body: JSON.stringify({
@@ -74,6 +76,63 @@ async function check($: EngineInterface, options: PluginOptions, event: CheckEve
   return verdict
 }
 
+// Asked only about things the person did themself. What Claude fetches, such as query results, is never offered.
+const SEND_MASKED = 'Send masked'
+const OVERRIDE = 'Override'
+const DO_NOT_SEND = 'Don\'t send'
+const KEEP_BLOCKED = 'Keep blocked'
+const PERSON = new Set(['composer', 'bridge', 'sdk', 'unclassified'])
+
+// Null when the person closed the question, typed something else, or there is no one to ask.
+async function ask($: EngineInterface, question: string, options: readonly string[]): Promise<string | null> {
+  try {
+    const answer = await $.ui.ask(question, { options, header: 'ProPHIbit' })
+    return options.includes(answer) ? answer : null
+  } catch {
+    return null
+  }
+}
+
+// The server records the override first. If it can't, this throws and the caller blocks.
+async function recordOverride($: EngineInterface, options: PluginOptions, verdict: Verdict): Promise<void> {
+  const response = await $.http.fetch(apiUrl(options.server_url, 'override'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${String(options.api_token)}` },
+    body: JSON.stringify({ check_id: verdict.check_id }),
+    timeoutMs: 20_000,
+    redirect: 'manual',
+  })
+  if (response.status !== 204) throw new Error('the override could not be recorded')
+}
+
+const found = (verdict: Verdict) => verdict.findings.map(f => `${f.type} (${f.count})`).join(', ')
+
+// A typed prompt: the text to send, or null when the person decided not to.
+async function maskPrompt($: EngineInterface, options: PluginOptions, text: string, canAsk: boolean): Promise<string | null> {
+  if (!text.trim()) return text
+  let verdict: Verdict
+  try {
+    verdict = await check($, options, 'UserPromptSubmit', text)
+  } catch (error) {
+    if (await passUnchecked($, error)) return text
+    throw error
+  }
+  if (verdict.action === 'allow') return text
+  if (verdict.action === 'block') throw new Error('the server blocked this content')
+  if (canAsk && verdict.can_override) {
+    const answer = await ask($, `ProPHIbit found ${found(verdict)} in your prompt. Override sends it unmasked, so use it only for made-up data. What should it do?`,
+      [SEND_MASKED, OVERRIDE, DO_NOT_SEND])
+    if (answer === DO_NOT_SEND) return null
+    if (answer === OVERRIDE) {
+      await recordOverride($, options, verdict)
+      $.ui.toast('ProPHIbit sent your prompt unmasked')
+      return text
+    }
+  }
+  $.ui.toast(`ProPHIbit masked ${found(verdict)}`)
+  return verdict.masked_content!
+}
+
 async function mask($: EngineInterface, options: PluginOptions, event: CheckEvent, text: string, toolName?: string): Promise<string> {
   if (!text.trim()) return text
   let verdict: Verdict
@@ -85,17 +144,23 @@ async function mask($: EngineInterface, options: PluginOptions, event: CheckEven
   }
   if (verdict.action === 'allow') return text
   if (verdict.action === 'block') throw new Error('the server blocked this content')
-  $.ui.toast(`ProPHIbit masked ${verdict.findings.map(f => `${f.type} (${f.count})`).join(', ')}`)
+  $.ui.toast(`ProPHIbit masked ${found(verdict)}`)
   return verdict.masked_content!
 }
 
 // Records an image or document by a description, never its name or bytes. True when it may pass.
-async function allowMedia($: EngineInterface, options: PluginOptions, types: readonly string[], toolName?: string): Promise<boolean> {
+async function allowMedia($: EngineInterface, options: PluginOptions, types: readonly string[], toolName?: string, canAsk = false): Promise<boolean> {
+  let verdict: Verdict
   try {
-    return (await check($, options, 'Media', `Not checked: ${types.join(', ')}`, toolName)).action === 'allow'
+    verdict = await check($, options, 'Media', `Not checked: ${types.join(', ')}`, toolName)
   } catch (error) {
     return passUnchecked($, error)
   }
+  if (verdict.action === 'allow') return true
+  if (!canAsk || !verdict.can_override) return false
+  if (await ask($, 'ProPHIbit can\'t check images or documents for PHI. Override sends yours as it is. What should it do?', [DO_NOT_SEND, OVERRIDE]) !== OVERRIDE) return false
+  await recordOverride($, options, verdict)
+  return true
 }
 
 const reason = (error: unknown) =>
@@ -131,12 +196,19 @@ export const register: Register = (on, options) => {
     // Slash commands were masked at command.run. Hidden prompts that start a turn take no rewrite
     // here, so their row is masked at session.append instead.
     if (e.command || (e.isMeta && !e.turnId)) return next(e)
-    if (e.attachments?.length && !(await allowMedia($, options, e.attachments.map(a => a.type)))) return { drop: 'ProPHIbit blocked this: images and documents cannot be checked for PHI yet.' }
-    let text: string
+    const canAsk = PERSON.has(e.origin.kind)
+    let text: string | null
     try {
-      text = await mask($, options, 'UserPromptSubmit', e.text)
+      if (e.attachments?.length && !(await allowMedia($, options, e.attachments.map(a => a.type), undefined, canAsk))) {
+        return { drop: 'ProPHIbit blocked this: images and documents cannot be checked for PHI yet.' }
+      }
+      text = await maskPrompt($, options, e.text, canAsk)
     } catch (error) {
       return { drop: reason(error) }
+    }
+    if (text === null) {
+      await $.prompt.fill({ text: e.text }).catch(() => undefined) // back in the box, to edit
+      return { drop: 'Not sent.' }
     }
     return next({ ...e, text })
   }).catch(async ($, e, next) => (next.called || (await isLogOnly($)) ? next(e) : { drop: 'ProPHIbit blocked this: its check failed.' }))
@@ -158,6 +230,13 @@ export const register: Register = (on, options) => {
     try {
       const verdict = await check($, options, 'PreToolUse', JSON.stringify({ content, new_string, new_source, command }), e.tool)
       if (verdict.action !== 'allow') {
+        const answer = verdict.can_override
+          ? await ask($, `Claude wants to use ${e.tool} with a masking placeholder such as <PERSON>. If it stands for a real value, that value would be overwritten. Override allows it. What should ProPHIbit do?`, [KEEP_BLOCKED, OVERRIDE])
+          : null
+        if (answer === OVERRIDE) {
+          await recordOverride($, options, verdict)
+          return next(e)
+        }
         return {
           deny: 'ProPHIbit stopped this call: it contains a masking placeholder such as <PERSON>, which would overwrite the real value. '
             + 'Change only text without placeholders, or ask the user to make this edit.',

@@ -61,7 +61,7 @@ try {
     Test-That 'sample check was masked' ($check.Data.action -eq 'mask') $check
 
     Write-Host 'Without signing in'
-    foreach ($path in 'site/me', 'site/log/users', "site/log/checks/$checkId") { Test-That "$path is refused" ((Invoke-Site $path).Status -eq 401) }
+    foreach ($path in 'site/me', 'site/log/users', 'site/log/machines', "site/log/checks/$checkId") { Test-That "$path is refused" ((Invoke-Site $path).Status -eq 401) }
     Test-That 'search is refused' ((Invoke-Site 'site/log/search' @{}).Status -eq 401)
     Test-That 'reveal is refused' ((Invoke-Site "site/log/checks/$checkId/reveal" @{ reason = 'a long enough reason' }).Status -eq 401)
     Test-That 'audit trail is refused' ((Invoke-Site 'site/audit' @{}).Status -eq 401)
@@ -94,7 +94,7 @@ try {
     Test-That 'release notes match the repository' ($commits.Count -ge 1 -and $commits[0].title -eq (git log -1 --format=%s) -and $commits.Count -eq [Math]::Min(500, [int](git rev-list --count HEAD))) $commits[0]
     Test-That 'and leave out credits' (-not ($commits.text -match 'Co-Authored-By'))
     $about = (Invoke-Site 'site/about' $null $viewer.Session).Data
-    Test-That 'every main part has a version' (@($about.parts).Count -eq 4 -and @($about.parts | Where-Object { -not $_.version }).Count -eq 0) $about.parts.name
+    Test-That 'every main part has a version' (@($about.parts).Count -eq 5 -and @($about.parts | Where-Object { -not $_.version }).Count -eq 0) $about.parts.name
     $client = $about.parts[0].parts | Where-Object { $_.name -eq 'Microsoft.Data.SqlClient' }
     Test-That 'dependencies are nested' ($client.version -and @($client.parts).Count -gt 0) $client
     $spacy = $about.parts[1].parts | Where-Object { $_.name -eq 'spacy' }
@@ -134,6 +134,14 @@ try {
     foreach ($bad in @(, $edges[0]), @($edges[1], $edges[0]), @(1..101 | ForEach-Object { $now.AddMinutes($_).ToString('o') })) {
         Test-That 'a bad period is refused' ((Invoke-Site 'site/dashboard' @{ edges = @($bad) } $viewer.Session).Status -eq 400)
     }
+
+    Write-Host 'Computers'
+    foreach ($pc in "PC-A-$id", "PC-B-$id") { $null = Invoke-Site 'v1/check' @{ event = 'PreToolUse'; content = "computer$id"; machine = $pc } $null @{ Authorization = "Bearer $token" } }
+    $listed = @((Invoke-Site 'site/log/machines' $null $viewer.Session).Data | ForEach-Object { $_ })
+    Test-That 'are listed' ($listed -contains "PC-A-$id" -and $listed -contains "PC-B-$id") $listed
+    $r = Invoke-Site 'site/log/search' @{ text = "computer$id"; machine = "PC-A-$id" } $viewer.Session
+    Test-That 'can be filtered' (@($r.Data.rows).Count -eq 1 -and $r.Data.rows[0].machine -eq "PC-A-$id") $r
+    Test-That 'a name that is too long is refused' ((Invoke-Site 'site/log/search' @{ machine = 'x' * 129 } $viewer.Session).Status -eq 400)
 
     Write-Host 'Paging'
     1..55 | ForEach-Object { $null = Invoke-Site 'v1/check' @{ event = 'PreToolUse'; content = "page$id $_" } $null @{ Authorization = "Bearer $token" } }

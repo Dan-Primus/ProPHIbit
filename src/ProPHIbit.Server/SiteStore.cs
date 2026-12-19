@@ -15,7 +15,7 @@ public sealed record SiteUser(string Name, string Roles, Guid Stamp)
 }
 
 public sealed record LogQuery(
-    DateTimeOffset? From, DateTimeOffset? To, string? User, string? Action, string? Event, string? Text,
+    DateTimeOffset? From, DateTimeOffset? To, string? User, string? Machine, string? Action, string? Event, string? Text,
     DateTimeOffset? BeforeAt, Guid? BeforeId);
 
 public sealed class LogRow
@@ -23,6 +23,7 @@ public sealed class LogRow
     public Guid CheckId { get; init; }
     public DateTime At { get; init; }
     public string UserName { get; init; } = "";
+    public string? Machine { get; init; }
     public string Event { get; init; } = "";
     public string? ToolName { get; init; }
     public string Action { get; init; } = "";
@@ -89,8 +90,7 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
     private const int SaltSize = 16, HashSize = 32, Iterations = 600_000;
     private static readonly byte[] NoUserHash = RandomNumberGenerator.GetBytes(SaltSize + HashSize);
 
-    private readonly string _log = config.GetConnectionString("Log")!;
-    private readonly string _audit = config.GetConnectionString("Audit")!;
+    private readonly string _database = config.GetConnectionString("Database")!;
 
     // By default Dapper sends dates as datetime, which rounds to 3 ms and would skip or repeat rows between pages.
     static SiteStore()
@@ -118,7 +118,7 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
         var password = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
         var roleText = string.Join(' ', roles.Distinct());
         await store.AuditAsync(actor, "site_user_saved", $"user={name} roles={roleText}");
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         await db.ExecuteAsync("""
             UPDATE dbo.SiteUsers SET PasswordHash = @hash, Roles = @roleText, Stamp = NEWID(), DisabledAt = NULL WHERE Name = @name;
             IF @@ROWCOUNT = 0 INSERT dbo.SiteUsers (Name, PasswordHash, Roles, Stamp) VALUES (@name, @hash, @roleText, NEWID());
@@ -131,7 +131,7 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
     {
         var roleText = string.Join(' ', roles.Distinct());
         await store.AuditAsync(actor, "site_user_saved", $"user={name} roles={roleText}");
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         return await db.ExecuteAsync(
             "UPDATE dbo.SiteUsers SET Roles = @roleText, Stamp = NEWID() WHERE Name = @name AND DisabledAt IS NULL", new { name, roleText }) == 1;
     }
@@ -139,21 +139,21 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
     public async Task<bool> DisableUserAsync(string name, string actor)
     {
         await store.AuditAsync(actor, "site_user_disabled", $"user={name}");
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         return await db.ExecuteAsync(
             "UPDATE dbo.SiteUsers SET DisabledAt = SYSUTCDATETIME(), Stamp = NEWID() WHERE Name = @name AND DisabledAt IS NULL", new { name }) == 1;
     }
 
     public async Task<SiteUser?> FindUserAsync(string name, CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         return await db.QuerySingleOrDefaultAsync<SiteUser>(new CommandDefinition(
             "SELECT Name, Roles, Stamp FROM dbo.SiteUsers WHERE Name = @name AND DisabledAt IS NULL", new { name }, cancellationToken: ct));
     }
 
     public async Task<SiteUser?> CheckPasswordAsync(string name, string password, CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         var stored = await db.QuerySingleOrDefaultAsync<byte[]>(new CommandDefinition(
             "SELECT PasswordHash FROM dbo.SiteUsers WHERE Name = @name AND DisabledAt IS NULL", new { name }, cancellationToken: ct));
         // Unknown names take as long as wrong passwords, so timing doesn't reveal who has an account.
@@ -165,7 +165,7 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
     /// <summary>Ends every session the person has.</summary>
     public async Task EndSessionsAsync(string name)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         await db.ExecuteAsync("UPDATE dbo.SiteUsers SET Stamp = NEWID() WHERE Name = @name", new { name });
     }
 
@@ -176,22 +176,30 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
 
     public async Task<IReadOnlyList<string>> GetLoggedUsersAsync(CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         return (await db.QueryAsync<string>(new CommandDefinition(
             "SELECT DISTINCT UserName FROM dbo.Checks ORDER BY UserName", cancellationToken: ct))).AsList();
     }
 
+    public async Task<IReadOnlyList<string>> GetLoggedMachinesAsync(CancellationToken ct)
+    {
+        await using var db = new SqlConnection(_database);
+        return (await db.QueryAsync<string>(new CommandDefinition(
+            "SELECT DISTINCT Machine FROM dbo.Checks WHERE Machine <> '' ORDER BY Machine", cancellationToken: ct))).AsList();
+    }
+
     public async Task<IReadOnlyList<LogRow>> SearchAsync(LogQuery q, CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         // CHARINDEX rather than LIKE, so % and _ in the search text are ordinary characters.
         return (await db.QueryAsync<LogRow>(new CommandDefinition("""
-            SELECT TOP (@PageSize) c.CheckId, c.At, c.UserName, c.Event, c.ToolName, c.Action,
+            SELECT TOP (@PageSize) c.CheckId, c.At, c.UserName, c.Machine, c.Event, c.ToolName, c.Action,
                 SUBSTRING(c.MaskedContent, IIF(@Text IS NULL OR CHARINDEX(@Text, c.MaskedContent) <= 60, 1, CHARINDEX(@Text, c.MaskedContent) - 60), 240) AS Preview,
                 (SELECT COUNT(*) FROM dbo.Findings f WHERE f.CheckId = c.CheckId) AS Found
             FROM dbo.Checks c
             WHERE (@From IS NULL OR c.At >= @From) AND (@To IS NULL OR c.At < @To)
               AND (@User IS NULL OR c.UserName = @User)
+              AND (@Machine IS NULL OR c.Machine = @Machine)
               AND (@Action IS NULL OR c.Action = @Action)
               AND (@Event IS NULL OR c.Event = @Event)
               AND (@Text IS NULL OR CHARINDEX(@Text, c.MaskedContent) > 0)
@@ -200,7 +208,7 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
             OPTION (RECOMPILE)
             """, new
         {
-            PageSize, From = q.From?.UtcDateTime, To = q.To?.UtcDateTime, q.User, q.Action, q.Event, q.Text,
+            PageSize, From = q.From?.UtcDateTime, To = q.To?.UtcDateTime, q.User, q.Machine, q.Action, q.Event, q.Text,
             BeforeAt = q.BeforeAt?.UtcDateTime, q.BeforeId
         }, cancellationToken: ct))).AsList();
     }
@@ -208,7 +216,7 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
     /// <summary>Checks by action for a period. Never filtered by user, so it can't be used to count one person's activity.</summary>
     public async Task<Dictionary<string, int>> CountAsync(DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         var rows = await db.QueryAsync<(string Action, int Count)>(new CommandDefinition("""
             SELECT Action, COUNT(*) FROM dbo.Checks
             WHERE (@From IS NULL OR At >= @From) AND (@To IS NULL OR At < @To) GROUP BY Action OPTION (RECOMPILE)
@@ -219,7 +227,7 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
     public async Task<LogDetail?> GetCheckAsync(Guid id, CancellationToken ct)
     {
         var keepDays = (await store.GetSettingsAsync(ct))[Store.KeepOriginals];
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         await using var results = await db.QueryMultipleAsync(new CommandDefinition("""
             SELECT c.CheckId, c.At, c.UserName, c.Machine, c.SessionId, c.Event, c.ToolName, c.Action, c.PolicyVersion, c.DurationMs, c.MaskedContent,
                 CAST(IIF(c.Flags LIKE '%log_only=1%', 1, 0) AS bit) AS LogOnly,
@@ -235,7 +243,7 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
 
     public async Task<string?> GetOriginalAsync(Guid id, CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         var data = await db.QuerySingleOrDefaultAsync<byte[]>(new CommandDefinition(
             "SELECT Content FROM dbo.Originals WHERE CheckId = @id", new { id }, cancellationToken: ct));
         return data is null ? null : cipher.Decrypt(id, data);
@@ -247,18 +255,21 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
     public async Task<Dashboard> GetDashboardAsync(DateTimeOffset[] edges, string? user, Policy policy, CancellationToken ct)
     {
         static string Sql(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fff", CultureInfo.InvariantCulture);
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         await using var results = await db.QueryMultipleAsync(new CommandDefinition("""
-            SELECT b.i AS Bar, c.Action, COUNT(*) AS Count
+            -- An override of a tool call or an image isn't known PHI, so it's counted apart.
+            SELECT b.i AS Bar, x.Action, COUNT(*) AS Count
             FROM OPENJSON(@bars) WITH (i int, s datetime2(3), e datetime2(3)) b JOIN dbo.Checks c ON c.At >= b.s AND c.At < b.e
-            WHERE @user IS NULL OR c.UserName = @user GROUP BY b.i, c.Action;
+            CROSS APPLY (SELECT IIF(c.Action = 'overridden' AND c.Event IN ('PreToolUse', 'Media'), 'overridden_block', c.Action) AS Action) x
+            WHERE @user IS NULL OR c.UserName = @user GROUP BY b.i, x.Action;
 
             SELECT f.Type AS Name, COUNT(*) AS Count FROM dbo.Findings f JOIN dbo.Checks c ON c.CheckId = f.CheckId
             WHERE c.At >= @from AND c.At < @to AND (@user IS NULL OR c.UserName = @user) GROUP BY f.Type ORDER BY COUNT(*) DESC, f.Type;
 
             SELECT s.Name, COUNT(*) AS Count
             FROM dbo.Checks c CROSS APPLY (SELECT IIF(c.Event IN ('PostToolUse', 'PreToolUse'), ISNULL(NULLIF(c.ToolName, ''), 'Unnamed tool'), c.Event) AS Name) s
-            WHERE c.At >= @from AND c.At < @to AND (@user IS NULL OR c.UserName = @user) AND c.Action IN ('masked', 'would_mask')
+            WHERE c.At >= @from AND c.At < @to AND (@user IS NULL OR c.UserName = @user) 
+              AND (c.Action IN ('masked', 'would_mask') OR (c.Action = 'overridden' AND c.Event NOT IN ('PreToolUse', 'Media')))
             GROUP BY s.Name ORDER BY COUNT(*) DESC, s.Name;
 
             -- Tool calls and images never go to Presidio, so they would make checks look faster than they are.
@@ -291,9 +302,9 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
 
     public async Task<IReadOnlyList<AuditRow>> GetAuditAsync(DateTimeOffset? from, DateTimeOffset? to, long? beforeId, CancellationToken ct)
     {
-        await using var db = new SqlConnection(_audit);
+        await using var db = new SqlConnection(_database);
         return (await db.QueryAsync<AuditRow>(new CommandDefinition("""
-            SELECT TOP (@PageSize) Id, At, Actor, Action, Detail FROM dbo.Audit
+            SELECT TOP (@PageSize) Id, At, Actor, Action, Detail FROM audit.Entries
             WHERE (@From IS NULL OR At >= @From) AND (@To IS NULL OR At < @To) AND (@beforeId IS NULL OR Id < @beforeId)
             ORDER BY Id DESC OPTION (RECOMPILE)
             """, new { PageSize, From = from?.UtcDateTime, To = to?.UtcDateTime, beforeId }, cancellationToken: ct))).AsList();

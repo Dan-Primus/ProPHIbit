@@ -18,6 +18,15 @@ public sealed class PresidioClient(IHttpClientFactory clients, IConfiguration co
     public async Task<string> MaskAsync(string text, IReadOnlyList<Finding> findings, CancellationToken ct) =>
         (await PostAsync<AnonymizeResult>($"{_anonymizer}/anonymize", new { text, analyzer_results = findings }, ct)).Text;
 
+    /// <summary>Presidio's own black-out of an image. It uses Presidio's rules, not ours. Null if it can't handle the image.</summary>
+    public async Task<byte[]?> BlackOutAsync(byte[] image, CancellationToken ct)
+    {
+        using var http = clients.CreateClient("presidio");
+        using var form = new MultipartFormDataContent { { new ByteArrayContent(image), "image", "image" } };
+        using var response = await http.PostAsync($"{config["Presidio:ImageRedactor"]!.TrimEnd('/')}/redact", form, ct);
+        return response.IsSuccessStatusCode ? await response.Content.ReadAsByteArrayAsync(ct) : null;
+    }
+
     /// <summary>The types Presidio can find without any rules of ours.</summary>
     public async Task<string[]> GetTypesAsync(string language, CancellationToken ct)
     {

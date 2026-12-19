@@ -9,48 +9,25 @@ public sealed class Store(IConfiguration config, ContentCipher cipher)
 {
     /// <summary>When on, nothing is masked or blocked. The log records what would have been.</summary>
     public const string LogOnly = "log_only";
+    /// <summary>When on, a person can choose to send what was masked or blocked. Each use is logged.</summary>
+    public const string AllowOverride = "allow_override";
     public const string LogOriginals = "log_originals", LogMasked = "log_masked_content", LogAllowed = "log_allowed";
     public const string KeepOriginals = "retain_originals_days", KeepChecks = "retain_checks_days", KeepAudit = "retain_audit_days";
 
     public static readonly IReadOnlyDictionary<string, int> Defaults = new Dictionary<string, int>
     {
-        [LogOnly] = 0, [LogOriginals] = 1, [LogMasked] = 1, [LogAllowed] = 1,
+        [LogOnly] = 0, [AllowOverride] = 0, [LogOriginals] = 1, [LogMasked] = 1, [LogAllowed] = 1,
         [KeepOriginals] = 30, [KeepChecks] = 365, [KeepAudit] = 2190
     };
 
-    private readonly string _log = config.GetConnectionString("Log") ?? throw new InvalidOperationException("ConnectionStrings:Log is not set.");
-    private readonly string _audit = config.GetConnectionString("Audit") ?? throw new InvalidOperationException("ConnectionStrings:Audit is not set.");
-
-    public async Task CreateSchemaAsync()
-    {
-        await CreateDatabaseAsync(_log, "log.sql");
-        await CreateDatabaseAsync(_audit, "audit.sql");
-    }
-
-    private static async Task CreateDatabaseAsync(string connectionString, string script)
-    {
-        var target = new SqlConnectionStringBuilder(connectionString);
-        var name = target.InitialCatalog;
-        target.InitialCatalog = "master";
-        await using (var master = new SqlConnection(target.ConnectionString))
-            await master.ExecuteAsync(
-                "IF DB_ID(@name) IS NULL BEGIN DECLARE @sql nvarchar(300) = N'CREATE DATABASE ' + QUOTENAME(@name); EXEC (@sql); END",
-                new { name });
-
-        using var reader = new StreamReader(typeof(Store).Assembly.GetManifestResourceStream(script)!);
-        await using var db = new SqlConnection(connectionString);
-        await db.ExecuteAsync(await reader.ReadToEndAsync());
-    }
+    private readonly string _database = config.GetConnectionString("Database") ?? throw new InvalidOperationException("ConnectionStrings:Database is not set.");
 
     public async Task<bool> IsHealthyAsync(CancellationToken ct)
     {
         try
         {
-            foreach (var connection in new[] { _log, _audit })
-            {
-                await using var db = new SqlConnection(connection);
-                await db.ExecuteScalarAsync<int>(new CommandDefinition("SELECT 1", cancellationToken: ct));
-            }
+            await using var db = new SqlConnection(_database);
+            await db.ExecuteScalarAsync<int>(new CommandDefinition("SELECT 1", cancellationToken: ct));
             return true;
         }
         catch (Exception ex) when (ex is SqlException or OperationCanceledException)
@@ -66,7 +43,7 @@ public sealed class Store(IConfiguration config, ContentCipher cipher)
     {
         var token = "pb_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         await AuditAsync(actor, "user_token_issued", $"user={name} admin={isAdmin}");
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         await db.ExecuteAsync("""
             UPDATE dbo.Users SET TokenHash = @hash, IsAdmin = @isAdmin, DisabledAt = NULL WHERE Name = @name;
             IF @@ROWCOUNT = 0 INSERT dbo.Users (Name, TokenHash, IsAdmin) VALUES (@name, @hash, @isAdmin);
@@ -77,13 +54,13 @@ public sealed class Store(IConfiguration config, ContentCipher cipher)
     public async Task<bool> DisableUserAsync(string name, string actor)
     {
         await AuditAsync(actor, "user_disabled", $"user={name}");
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         return await db.ExecuteAsync("UPDATE dbo.Users SET DisabledAt = SYSUTCDATETIME() WHERE Name = @name AND DisabledAt IS NULL", new { name }) == 1;
     }
 
     public async Task<User?> FindUserAsync(string token, CancellationToken ct)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         return await db.QuerySingleOrDefaultAsync<User>(new CommandDefinition(
             "SELECT Name, IsAdmin FROM dbo.Users WHERE TokenHash = @hash AND DisabledAt IS NULL", new { hash = Hash(token) }, cancellationToken: ct));
     }
@@ -100,7 +77,7 @@ public sealed class Store(IConfiguration config, ContentCipher cipher)
 
     public async Task<Dictionary<string, int>> GetSettingsAsync(CancellationToken ct = default)
     {
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         var settings = new Dictionary<string, int>(Defaults);
         foreach (var (name, value) in await db.QueryAsync<(string, int)>(new CommandDefinition("SELECT Name, Value FROM dbo.Settings", cancellationToken: ct)))
             settings[name] = value;
@@ -111,7 +88,7 @@ public sealed class Store(IConfiguration config, ContentCipher cipher)
     {
         var old = (await GetSettingsAsync())[name];
         await AuditAsync(actor, "setting_changed", $"{name}: {old} -> {value}");
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         await db.ExecuteAsync("""
             UPDATE dbo.Settings SET Value = @value WHERE Name = @name;
             IF @@ROWCOUNT = 0 INSERT dbo.Settings (Name, Value) VALUES (@name, @value);
@@ -125,7 +102,7 @@ public sealed class Store(IConfiguration config, ContentCipher cipher)
         if (check.Action == "allow" && settings[LogAllowed] == 0) return;
 
         var request = check.Request;
-        await using var db = new SqlConnection(_log);
+        await using var db = new SqlConnection(_database);
         await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
         await db.ExecuteAsync(new CommandDefinition("""
@@ -159,28 +136,48 @@ public sealed class Store(IConfiguration config, ContentCipher cipher)
         await tx.CommitAsync(ct);
     }
 
+    /// <summary>Records that someone sent their own masked or blocked content anyway. False if there is no such check.</summary>
+    public async Task<bool> OverrideAsync(Guid checkId, string userName, CancellationToken ct)
+    {
+        await using var db = new SqlConnection(_database);
+        var check = await db.QuerySingleOrDefaultAsync<(string Action, string Event)?>(new CommandDefinition(
+            "SELECT Action, Event FROM dbo.Checks WHERE CheckId = @checkId AND UserName = @userName AND Action IN ('masked', 'blocked')",
+            new { checkId, userName }, cancellationToken: ct));
+        if (check is not { } found) return false;
+        await AuditAsync(userName, "check_overridden", $"check={checkId} was={found.Action} source={found.Event}");
+        return await db.ExecuteAsync(new CommandDefinition(
+            "UPDATE dbo.Checks SET Action = 'overridden' WHERE CheckId = @checkId AND Action IN ('masked', 'blocked')", new { checkId }, cancellationToken: ct)) == 1;
+    }
+
     public async Task AuditAsync(string actor, string action, string detail)
     {
-        await using var db = new SqlConnection(_audit);
-        await db.ExecuteAsync("INSERT dbo.Audit (Actor, Action, Detail) VALUES (@actor, @action, @detail)", new { actor, action, detail });
+        await using var db = new SqlConnection(_database);
+        await db.ExecuteAsync("INSERT audit.Entries (Actor, Action, Detail) VALUES (@actor, @action, @detail)", new { actor, action, detail });
     }
 
     /// <summary>Deletes expired data. Originals always go when their check record does.</summary>
     public async Task<string> PurgeAsync(string actor, CancellationToken ct = default)
     {
         var settings = await GetSettingsAsync(ct);
-        var originals = await PurgeTableAsync(_log, "dbo.Originals", settings[KeepOriginals], ct);
-        var checks = await PurgeTableAsync(_log, "dbo.Checks", settings[KeepChecks], ct);
-        var audit = await PurgeTableAsync(_audit, "dbo.Audit", settings[KeepAudit], ct);
+        var originals = await PurgeTableAsync("dbo.Originals", settings[KeepOriginals], ct);
+        var checks = await PurgeTableAsync("dbo.Checks", settings[KeepChecks], ct);
+        var audit = await PurgeAuditAsync(ct);
         var summary = $"originals={originals} checks={checks} audit={audit}";
         await AuditAsync(actor, "retention_purge", summary);
         return summary;
     }
 
-    // Small batches keep the purge from blocking new checks.
-    private static async Task<int> PurgeTableAsync(string connection, string table, int days, CancellationToken ct)
+    // The server's login can't delete audit entries itself. This procedure removes only expired ones.
+    private async Task<int> PurgeAuditAsync(CancellationToken ct)
     {
-        await using var db = new SqlConnection(connection);
+        await using var db = new SqlConnection(_database);
+        return await db.ExecuteScalarAsync<int>(new CommandDefinition("EXEC audit.PurgeExpired", commandTimeout: 300, cancellationToken: ct));
+    }
+
+    // Small batches keep the purge from blocking new checks.
+    private async Task<int> PurgeTableAsync(string table, int days, CancellationToken ct)
+    {
+        await using var db = new SqlConnection(_database);
         int total = 0, deleted;
         do
         {

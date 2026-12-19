@@ -108,6 +108,25 @@ Test-That 'change is visible' ((Invoke-Api GET '/v1/admin/settings').Data.log_or
 Test-That 'flag is restored' ((Invoke-Api PUT '/v1/admin/settings/log_originals' @{ value = $before }).Status -eq 204)
 Test-That 'zero-day retention is refused' ((Invoke-Api PUT '/v1/admin/settings/retain_checks_days' @{ value = 0 }).Status -eq 400)
 
+Write-Host 'Override'
+$canOverride = (Invoke-Api GET '/v1/admin/settings').Data.allow_override
+try {
+    $null = Invoke-Api PUT '/v1/admin/settings/allow_override' @{ value = 0 }
+    $r = Send-Check 'UserPromptSubmit' $phi
+    Test-That 'is not offered when switched off' ($r.Data.can_override -eq $false)
+    Test-That 'and is refused' ((Invoke-Api POST '/v1/override' @{ check_id = $r.Data.check_id }).Status -eq 403)
+    $null = Invoke-Api PUT '/v1/admin/settings/allow_override' @{ value = 1 }
+    $r = Send-Check 'UserPromptSubmit' $phi
+    Test-That 'is offered for a masked prompt' ($r.Data.action -eq 'mask' -and $r.Data.can_override) $r
+    Test-That 'is recorded' ((Invoke-Api POST '/v1/override' @{ check_id = $r.Data.check_id }).Status -eq 204)
+    Test-That 'only once' ((Invoke-Api POST '/v1/override' @{ check_id = $r.Data.check_id }).Status -eq 404)
+    Test-That 'is offered for an image' ((Send-Check 'Media' 'Not checked: image').Data.can_override)
+    $r = Send-Check 'UserPromptSubmit' 'Refactor the login page to use async calls.'
+    Test-That 'is not offered when nothing was found' ($r.Data.can_override -eq $false)
+    Test-That 'and an allowed check cannot be overridden' ((Invoke-Api POST '/v1/override' @{ check_id = $r.Data.check_id }).Status -eq 404)
+    Test-That 'an unknown check cannot be overridden' ((Invoke-Api POST '/v1/override' @{ check_id = [Guid]::NewGuid() }).Status -eq 404)
+} finally { $null = Invoke-Api PUT '/v1/admin/settings/allow_override' @{ value = $canOverride } }
+
 Write-Host 'Log only'
 Test-That 'images are blocked when enforcing' ((Send-Check 'Media' 'Not checked: image').Data.action -eq 'block')
 Test-That 'mode is enforce' ((Invoke-Api GET '/mode').Data.log_only -eq $false)

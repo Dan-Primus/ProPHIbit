@@ -5,6 +5,14 @@ const int MaxContentLength = 500_000;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Needs an administrator login, so compose.yaml runs it in its own container before the server starts.
+if (args is ["setup-database"])
+{
+    await DatabaseSetup.RunAsync(builder.Configuration);
+    Console.WriteLine("The database is ready.");
+    return 0;
+}
+
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = Policy.Json.PropertyNamingPolicy);
 builder.Services.AddHttpClient("presidio", c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddSingleton<ContentCipher>();
@@ -17,7 +25,6 @@ builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 4 * 1024 * 1
 
 var app = builder.Build();
 var store = app.Services.GetRequiredService<Store>();
-await store.CreateSchemaAsync();
 var rules = app.Services.GetRequiredService<RuleStore>();
 await rules.SeedAsync(Path.Combine(AppContext.BaseDirectory, "policy.json"), Path.Combine(AppContext.BaseDirectory, "detection-cases.json"));
 
@@ -101,7 +108,8 @@ api.MapPost("/check", async (CheckRequest request, HttpContext http, PresidioCli
     IResult Answer(string action, string? masked, List<FindingCount> counts)
     {
         var logOnly = settings![Store.LogOnly] == 1;
-        return Results.Ok(new CheckResponse(checkId, logOnly ? "allow" : action, logOnly || action != "mask" ? null : masked, counts, policy!.Version, logOnly));
+        return Results.Ok(new CheckResponse(checkId, logOnly ? "allow" : action, logOnly || action != "mask" ? null : masked, counts, policy!.Version, logOnly,
+            !logOnly && action != "allow" && settings[Store.AllowOverride] == 1));
     }
 
     try
@@ -142,6 +150,11 @@ api.MapPost("/check", async (CheckRequest request, HttpContext http, PresidioCli
         return Results.Json(new { error = "The check could not be completed.", check_id = checkId }, statusCode: 503);
     }
 });
+
+// The plugin sends the original only after this succeeds, so nothing is overridden without a record.
+api.MapPost("/override", async (OverrideRequest body, HttpContext http, CancellationToken ct) =>
+    (await store.GetSettingsAsync(ct))[Store.AllowOverride] != 1 ? Results.StatusCode(403)
+    : await store.OverrideAsync(body.CheckId, ((User)http.Items["user"]!).Name, ct) ? Results.NoContent() : Results.NotFound());
 
 var admin = api.MapGroup("/admin").AddEndpointFilter(async (context, next) =>
     context.HttpContext.Items["user"] is User { IsAdmin: true } ? await next(context) : Results.StatusCode(403));

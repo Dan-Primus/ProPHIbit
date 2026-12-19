@@ -6,6 +6,7 @@
 <title>ProPHIbit</title>
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="app.css">
+<script src="rules.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -30,6 +31,7 @@
     <nav aria-label="Main">
       <a href="#dashboard" id="nav-dashboard">Dashboard</a>
       <a href="#log" id="nav-log">Log</a>
+      <a href="#rules" id="nav-rules">Rules</a>
       <a href="#audit" id="nav-audit">Audit trail</a>
     </nav>
     <div id="who"><b id="who-name"></b><span id="who-roles"></span><button id="sign-out" class="plain">Sign out</button></div>
@@ -100,6 +102,77 @@
         <button id="log-older" type="button" hidden>Show older</button>
       </section>
       <section id="detail" aria-label="Selected check" aria-live="polite"><p class="quiet">Select a check to see its details.</p></section>
+    </div>
+  </main>
+
+  <main id="rules" hidden>
+    <section class="band">
+      <div class="band-title"><h1 id="rules-title">Detection rules</h1><span id="rules-summary"></span></div>
+      <div class="filters"><button id="rules-test" type="button">Test these rules</button><button id="rules-discard" type="button" hidden>Discard draft</button><span id="rules-message" role="status"></span></div>
+      <p id="rules-outdated" class="notice" hidden>Someone published new rules after you started this draft. Discard it to start from theirs.</p>
+    </section>
+    <div class="rules-body">
+      <section id="rules-problems" class="panel" role="alert" hidden><h2 id="rules-problem-title"></h2><ul id="rules-problem-list"></ul></section>
+
+      <section id="rules-result" class="panel" hidden>
+        <h2>Test result</h2>
+        <table class="scores"><thead><tr><th scope="col">Rules</th><th scope="col">Details missed</th><th scope="col">False alarms</th></tr></thead><tbody id="rules-scores"></tbody></table>
+        <h3>What changes</h3>
+        <ul id="rules-changes"></ul>
+        <details id="rules-differences-box"><summary>Examples that either version gets wrong</summary><div class="scroll"><table>
+          <thead><tr><th scope="col" class="wide">Example</th><th scope="col">In force now</th><th scope="col">This draft</th></tr></thead><tbody id="rules-differences"></tbody></table></div></details>
+        <form id="rules-publish">
+          <label for="rules-note">What changed, and why</label>
+          <textarea id="rules-note" rows="2" required minlength="10" maxlength="400"></textarea>
+          <label id="rules-accept-box" class="check"><input id="rules-accept" type="checkbox"><span id="rules-accept-text"></span></label>
+          <button class="primary">Publish for everyone</button>
+          <p id="rules-publish-message" class="message bad" role="alert"></p>
+          <p class="quiet small">Your name, this note and the test result go in the audit trail. Don't put patient details in the note.</p>
+        </form>
+      </section>
+
+      <section><h2>What to look for</h2>
+        <p class="quiet">Each finding gets a score from 0 to 1 and is masked if it reaches the cutoff. A higher cutoff means fewer false alarms, but more PHI can get through.</p>
+        <div class="scroll"><table><thead><tr><th scope="col">On</th><th scope="col">Type</th><th scope="col">Cutoff</th><th scope="col">Found by</th><th scope="col"></th></tr></thead><tbody id="rules-types"></tbody></table></div>
+        <form id="rules-add-type" class="inline"><div><label for="rules-new-type">Add a type</label><input id="rules-new-type" list="rules-type-names" maxlength="40" placeholder="MEMBER_ID" autocomplete="off"><datalist id="rules-type-names"></datalist></div><button>Add type</button></form>
+      </section>
+
+      <section><h2>Patterns</h2>
+        <p class="quiet">For numbers and codes that Presidio doesn't know, such as your record numbers. A nearby word adds 0.35 to the score. Use single words in their base form: admit, not admitted. Give every repeat a limit, such as [0-9]{6,10}.</p>
+        <div id="rules-patterns"></div>
+        <button id="rules-add-pattern" type="button">Add pattern</button>
+      </section>
+
+      <section><h2>Word lists</h2>
+        <div class="pair">
+          <div><label for="rules-ignore">Never mask these, one per line</label><textarea id="rules-ignore" rows="10" spellcheck="false"></textarea>
+            <p class="quiet small">For product and tool names. A word is ignored only when it's the whole finding. Never add a word that is also a person's name.</p></div>
+          <div><div id="rules-catch"></div><div class="inline"><div><label for="rules-catch-type">Always mask certain words as</label><select id="rules-catch-type"></select></div><button id="rules-add-catch" type="button">Add list</button></div>
+            <p class="quiet small">For clinic names and other words Presidio misses.</p></div>
+        </div>
+      </section>
+
+      <section><h2>Try some text</h2>
+        <form id="rules-try"><label for="rules-try-text">Made-up text</label><textarea id="rules-try-text" rows="3" required maxlength="5000"></textarea><button>Try it</button></form>
+        <div id="rules-try-result" class="pair" aria-live="polite"></div>
+        <p class="quiet small">This text isn't logged or kept.</p>
+      </section>
+
+      <section><h2>Test examples</h2>
+        <p id="rules-example-count" class="quiet"></p>
+        <form id="example-form" class="pair">
+          <div><label for="example-text">New example, made up</label><textarea id="example-text" rows="3" required maxlength="1000"></textarea></div>
+          <div><label for="example-parts">Parts that must be masked, one per line</label><textarea id="example-parts" rows="3"></textarea><p class="quiet small">Leave empty if nothing should be masked.</p></div>
+          <div class="full"><button>Add example</button> <span id="example-message" role="status"></span></div>
+        </form>
+        <p class="quiet small">Examples are kept and are visible to every rule manager. Never paste real patient details: change them first.</p>
+        <details><summary>Show all examples</summary><div class="scroll"><table><thead><tr><th scope="col" class="wide">Example</th><th scope="col">Must be masked</th><th scope="col"></th></tr></thead><tbody id="rules-examples"></tbody></table></div></details>
+      </section>
+
+      <section><h2>Versions</h2>
+        <p class="quiet">To go back, use an old version as a draft, test it and publish it.</p>
+        <div class="scroll"><table><thead><tr><th scope="col">Version</th><th scope="col">Published</th><th scope="col">By</th><th scope="col" class="wide">Note</th><th scope="col"></th></tr></thead><tbody id="rules-versions"></tbody></table></div>
+      </section>
     </div>
   </main>
 

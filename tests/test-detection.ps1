@@ -1,10 +1,10 @@
-# Measures detection against tests/detection-cases.json. Made-up data only.
+# Measures live detection against the examples that ship with the server. Made-up data only.
 # Fails on any missed identifier, or on more false alarms than -MaxFalseAlarms.
 # Needs a token in $env:PROPHIBIT_ADMIN_TOKEN. Use a lab server: it adds log entries.
 param([string]$Url = 'http://127.0.0.1:5080', [int]$MaxFalseAlarms = 3)
 
 if (-not $env:PROPHIBIT_ADMIN_TOKEN) { Write-Host 'Set PROPHIBIT_ADMIN_TOKEN first.' -ForegroundColor Red; exit 2 }
-$cases = Get-Content (Join-Path $PSScriptRoot 'detection-cases.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$cases = Get-Content (Join-Path $PSScriptRoot '..\src\ProPHIbit.Server\detection-cases.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 
 function Get-Verdict([string]$Text) {
     $body = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json @{ event = 'UserPromptSubmit'; content = $Text; session_id = 'test' } -Compress))

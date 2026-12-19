@@ -18,6 +18,7 @@
   "patterns": [
     {
       "type": "MRN",
+      "note": "Any 6 to 10 digit number, with a word such as MRN nearby",
       "regex": "\\b[0-9]{6,10}\\b",
       "score": 0.3,
       "context": [
@@ -27,11 +28,13 @@
     },
     {
       "type": "MRN",
+      "note": "Number after \"medical record\"",
       "regex": "(?<=\\b[Mm]edical [Rr]ecord(?: [Nn]umber| [Nn]o\\.?| #)?(?: is)?:? ?#?)[0-9]{6,10}\\b",
       "score": 0.7
     },
     {
       "type": "PATIENT_DATE",
+      "note": "Date with a word such as DOB, visit or admit nearby",
       "regex": "\\b(?:[0-9]{1,2}[/-][0-9]{1,2}[/-](?:[0-9]{4}|[0-9]{2})|[0-9]{4}-[0-9]{2}-[0-9]{2})\\b",
       "score": 0.3,
       "context": [
@@ -48,6 +51,7 @@
     },
     {
       "type": "PATIENT_DATE",
+      "note": "Date after \"seen\"",
       "regex": "(?<=\\b[Ss]een (?:[a-z]+ ){0,3})(?:[0-9]{1,2}[/-][0-9]{1,2}[/-](?:[0-9]{4}|[0-9]{2})|[0-9]{4}-[0-9]{2}-[0-9]{2})\\b",
       "score": 0.7
     }

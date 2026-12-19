@@ -113,7 +113,8 @@ public static class Site
 
         log.MapGet("/users", (SiteStore reader, CancellationToken ct) => reader.GetLoggedUsersAsync(ct));
 
-        log.MapPost("/search", async (LogQuery body, HttpContext http, SiteStore reader, Store store, PresidioClient presidio) =>
+        // Search text and reasons can hold PHI, and the audit trail is kept for years, so they are masked first.
+        log.MapPost("/search", async (LogQuery body, HttpContext http, SiteStore reader, Store store, RuleStore rules) =>
         {
             var query = body with { Text = Clean(body.Text), User = Clean(body.User), Action = Clean(body.Action), Event = Clean(body.Event) };
             if (query.Text?.Length > 200 || query.User?.Length > 128
@@ -130,12 +131,12 @@ public static class Site
             if (query.User is not null) parts.Add($"user={query.User}");
             if (query.Action is not null) parts.Add($"action={query.Action}");
             if (query.Event is not null) parts.Add($"source={query.Event}");
-            if (query.Text is not null) parts.Add($"text=\"{await MaskAsync(presidio, query.Text, ct)}\"");
+            if (query.Text is not null) parts.Add($"text=\"{await rules.MaskAsync(query.Text, ct)}\"");
             await store.AuditAsync(Current(http).Name, "log_searched", Fit(string.Join(", ", parts)));
             return Results.Ok(new { rows, counts, has_more = rows.Count == SiteStore.PageSize });
         });
 
-        signedIn.MapPost("/dashboard", async (DashboardQuery body, HttpContext http, SiteStore reader, Store store, PresidioClient presidio, Policy policy) =>
+        signedIn.MapPost("/dashboard", async (DashboardQuery body, HttpContext http, SiteStore reader, Store store, PresidioClient presidio, RuleStore rules) =>
         {
             var viewer = Current(http);
             var user = Clean(body.User);
@@ -145,6 +146,7 @@ public static class Site
                 return Results.BadRequest(new { error = "That period isn't valid." });
 
             var ct = http.RequestAborted;
+            var policy = await rules.GetCurrentAsync(ct);
             var data = await reader.GetDashboardAsync(edges, user, policy, ct);
             var logOnly = (await store.GetSettingsAsync(ct))[Store.LogOnly] == 1;
             var detecting = await presidio.IsHealthyAsync(ct);
@@ -160,7 +162,7 @@ public static class Site
             return Results.Ok(check);
         });
 
-        log.MapPost("/checks/{id:guid}/reveal", async (Guid id, RevealRequest body, HttpContext http, SiteStore reader, Store store, PresidioClient presidio) =>
+        log.MapPost("/checks/{id:guid}/reveal", async (Guid id, RevealRequest body, HttpContext http, SiteStore reader, Store store, RuleStore rules) =>
         {
             var user = Current(http);
             if (!user.Has(SiteStore.Investigator)) return Results.StatusCode(403);
@@ -170,7 +172,7 @@ public static class Site
             var ct = http.RequestAborted;
             var original = await reader.GetOriginalAsync(id, ct);
             if (original is null) return Results.NotFound(new { error = "The original has been deleted or was never stored." });
-            await store.AuditAsync(user.Name, "original_revealed", Fit($"check={id} reason=\"{await MaskAsync(presidio, reason, ct)}\""));
+            await store.AuditAsync(user.Name, "original_revealed", Fit($"check={id} reason=\"{await rules.MaskAsync(reason, ct)}\""));
             return Results.Ok(new { content = original });
         });
 
@@ -182,6 +184,8 @@ public static class Site
             await store.AuditAsync(user.Name, "audit_viewed", $"{rows.Count} shown, {Period(body.From, body.To)}");
             return Results.Ok(new { rows, has_more = rows.Count == SiteStore.PageSize });
         });
+
+        signedIn.MapRules();
     }
 
     // The database is checked on every call, so disabling someone or changing their roles works at once.
@@ -195,18 +199,12 @@ public static class Site
         return user?.Stamp.ToString() == principal.FindFirstValue("stamp") ? user : null;
     }
 
-    // Search text and reasons can hold PHI, and the audit trail is kept for years. Mask them first.
-    private static async Task<string> MaskAsync(PresidioClient presidio, string text, CancellationToken ct)
-    {
-        var findings = await presidio.AnalyzeAsync(text, ct);
-        return findings.Count == 0 ? text : await presidio.MaskAsync(text, findings, ct);
-    }
-
-    private static SiteUser Current(HttpContext http) => (SiteUser)http.Items["site-user"]!;
+    internal static SiteUser Current(HttpContext http) => (SiteUser)http.Items["site-user"]!;
     private static object Describe(SiteUser user) => new
     {
         user.Name, roles = user.Roles.Split(' '), can_read_log = user.CanReadLog,
-        can_reveal = user.Has(SiteStore.Investigator), can_read_audit = user.Has(SiteStore.Administrator)
+        can_reveal = user.Has(SiteStore.Investigator), can_read_audit = user.Has(SiteStore.Administrator),
+        can_edit_rules = user.Has(SiteStore.RuleManager)
     };
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     private static string Fit(string detail) => detail.Length <= 2000 ? detail : detail[..2000];

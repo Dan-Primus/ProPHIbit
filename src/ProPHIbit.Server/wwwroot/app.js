@@ -14,7 +14,7 @@ const AUDIT = {
   record_opened: 'Opened a check', original_revealed: 'Revealed an original', audit_viewed: 'Viewed the audit trail',
   site_user_saved: 'Saved a website account', site_user_disabled: 'Disabled a website account',
   user_token_issued: 'Issued a plugin token', user_disabled: 'Disabled a plugin user',
-  dashboard_viewed: 'Viewed the dashboard', setting_changed: 'Changed a setting', retention_purge: 'Deleted expired data'
+  dashboard_viewed: 'Viewed the dashboard', rules_published: 'Published rules', example_added: 'Added a test example', example_removed: 'Removed a test example', setting_changed: 'Changed a setting', retention_purge: 'Deleted expired data'
 };
 let me = null, logQuery = null, auditQuery = null, lastLog = null, lastAudit = null, opened = 0, selected = null, openNext = null, dashTicket = 0, revealTimer, idleTimer;
 
@@ -44,9 +44,11 @@ async function call(path, body) {
   } catch { throw new Error("Can't reach the ProPHIbit server."); }
   if (response.status === 401 && path !== 'sign-in') { showSignIn(me ? 'Your session ended. Sign in again.' : ''); throw new Error(''); }
   const data = response.headers.get('Content-Type')?.includes('json') ? await response.json() : null;
-  if (!response.ok) throw Object.assign(new Error(data?.error ?? 'That didn\'t work.'), { status: response.status });
+  if (!response.ok) throw Object.assign(new Error(data?.error ?? 'That didn\'t work.'), { status: response.status, problems: data?.problems });
   return data;
 }
+
+const rules = rulesPage({ $, el, label, withMarks, call, when });
 
 // Signing in and out
 
@@ -55,7 +57,7 @@ function showSignIn(message) {
   clearTimeout(idleTimer);
   clearDetail();
   // Nothing from the log stays in the page after the session ends.
-  dashTicket++; openNext = null;
+  dashTicket++; openNext = null; rules.clear();
   for (const id of ['log-rows', 'audit-rows', 'log-total', 'log-updated', 'dash-summary', 'dash-bars', 'dash-table', 'dash-facts', 'dash-types', 'dash-sources', 'dash-close', 'user', 'dash-user']) $(id).replaceChildren();
   $('log-filters').reset(); $('audit-filters').reset(); $('dash-filters').reset();
   $('dash-title').textContent = 'Dashboard'; $('log-title').textContent = 'Log'; $('dash-mode').hidden = true; hideTip();
@@ -68,8 +70,8 @@ async function start(user) {
   me = user;
   $('sign-in').hidden = true; $('site').hidden = false;
   $('who-name').textContent = me.name;
-  $('who-roles').textContent = me.roles.map(r => r[0].toUpperCase() + r.slice(1)).join(', ');
-  $('nav-log').hidden = $('nav-dashboard').hidden = !me.can_read_log; $('dash-user-box').hidden = !me.can_reveal; $('nav-audit').hidden = !me.can_read_audit;
+  $('who-roles').textContent = me.roles.map(r => (r[0].toUpperCase() + r.slice(1)).replace('-', ' ')).join(', ');
+  $('nav-log').hidden = $('nav-dashboard').hidden = !me.can_read_log; $('dash-user-box').hidden = !me.can_reveal; $('nav-audit').hidden = !me.can_read_audit; $('nav-rules').hidden = !me.can_edit_rules;
   for (const name of ['log', 'audit']) syncDates(name);
   resetIdle();
   if (me.can_read_log) {
@@ -108,10 +110,10 @@ for (const type of ['click', 'keydown']) addEventListener(type, resetIdle);
 
 function route() {
   if (!me) return;
-  const pages = { ...(me.can_read_log && { dashboard: loadDashboard, log: loadLog }), ...(me.can_read_audit && { audit: loadAudit }) };
+  const pages = { ...(me.can_read_log && { dashboard: loadDashboard, log: loadLog }), ...(me.can_edit_rules && { rules: rules.load }), ...(me.can_read_audit && { audit: loadAudit }) };
   const page = location.hash.slice(1) in pages ? location.hash.slice(1) : Object.keys(pages)[0];
   clearDetail(); hideTip();
-  for (const name of ['dashboard', 'log', 'audit']) {
+  for (const name of ['dashboard', 'log', 'rules', 'audit']) {
     $(name).hidden = name !== page;
     if (name === page) $(`nav-${name}`).setAttribute('aria-current', 'page'); else $(`nav-${name}`).removeAttribute('aria-current');
   }

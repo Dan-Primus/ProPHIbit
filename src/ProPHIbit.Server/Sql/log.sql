@@ -70,3 +70,31 @@ CREATE TABLE dbo.SiteUsers (
     CreatedAt    datetime2(3)     NOT NULL DEFAULT SYSUTCDATETIME(),
     DisabledAt   datetime2(3)     NULL
 );
+
+-- Published detection rules. The newest row is in force. Rows are never changed.
+IF OBJECT_ID('dbo.Policies') IS NULL
+CREATE TABLE dbo.Policies (
+    Id          int IDENTITY  NOT NULL PRIMARY KEY,
+    Version     nvarchar(64)  NOT NULL UNIQUE,
+    Json        nvarchar(max) NOT NULL,
+    PublishedBy nvarchar(128) NOT NULL,
+    Note        nvarchar(600) NOT NULL,
+    At          datetime2(3)  NOT NULL DEFAULT SYSUTCDATETIME()
+);
+
+IF OBJECT_ID('dbo.PolicyDrafts') IS NULL
+CREATE TABLE dbo.PolicyDrafts (
+    UserName nvarchar(128) NOT NULL PRIMARY KEY,
+    Json     nvarchar(max) NOT NULL,
+    BasedOn  nvarchar(64)  NOT NULL
+);
+
+-- Made-up texts that rules are tested against. MustMask is a JSON array; empty means nothing should be masked.
+IF OBJECT_ID('dbo.Examples') IS NULL
+CREATE TABLE dbo.Examples (
+    Id       int IDENTITY   NOT NULL PRIMARY KEY,
+    Text     nvarchar(1000) NOT NULL,
+    MustMask nvarchar(max)  NOT NULL,
+    AddedBy  nvarchar(128)  NOT NULL,
+    At       datetime2(3)   NOT NULL DEFAULT SYSUTCDATETIME()
+);

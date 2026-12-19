@@ -1,17 +1,24 @@
 namespace ProPHIbit.Server;
 
-public sealed class PresidioClient(IHttpClientFactory clients, IConfiguration config, Policy policy)
+public sealed class PresidioClient(IHttpClientFactory clients, IConfiguration config)
 {
     private readonly string _analyzer = config["Presidio:Analyzer"]!.TrimEnd('/');
     private readonly string _anonymizer = config["Presidio:Anonymizer"]!.TrimEnd('/');
 
     private sealed record AnonymizeResult(string Text);
 
-    public async Task<List<Finding>> AnalyzeAsync(string text, CancellationToken ct) =>
+    public async Task<List<Finding>> AnalyzeAsync(Policy policy, string text, CancellationToken ct) =>
         policy.Filter(await PostAsync<List<Finding>>($"{_analyzer}/analyze", policy.ToAnalyzerRequest(text), ct));
 
     public async Task<string> MaskAsync(string text, IReadOnlyList<Finding> findings, CancellationToken ct) =>
         (await PostAsync<AnonymizeResult>($"{_anonymizer}/anonymize", new { text, analyzer_results = findings }, ct)).Text;
+
+    /// <summary>The types Presidio can find without any rules of ours.</summary>
+    public async Task<string[]> GetTypesAsync(string language, CancellationToken ct)
+    {
+        using var http = clients.CreateClient("presidio");
+        return await http.GetFromJsonAsync<string[]>($"{_analyzer}/supportedentities?language={Uri.EscapeDataString(language)}", ct) ?? [];
+    }
 
     public async Task<bool> IsHealthyAsync(CancellationToken ct)
     {

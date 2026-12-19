@@ -1,6 +1,6 @@
 # ProPHIbit: proposed architecture
 
-Status: draft, 2026-12-18. Built and tested in the lab: the server (except legal holds), the plugin, and the website with its log viewer, dashboard and audit trail. Rule management is design only.
+Status: draft, 2026-12-19. Built and tested in the lab: the server (except legal holds), the plugin, and the website with its log viewer, dashboard, rules page and audit trail.
 
 ## Goal
 
@@ -219,14 +219,21 @@ Changing Presidio's language model isn't a per-request setting. Treat it as a se
 
 ### Features
 
-- **Rule editor:** PHI types, score per type, patterns, always-catch and always-ignore lists, masking style, and block or mask per type.
-- **Test before publishing:** run a draft against a saved set of made-up examples and show what would newly be caught or missed.
-- **Versions:** each published policy is numbered, can be rolled back, and is recorded on every check.
-- **Approval:** at work, a second person approves a change. Loosening a rule can leak PHI.
-- **Report a mistake:** users flag a false alarm or a miss, which feeds the test set after the PHI is replaced with made-up values.
-- **Pattern safety:** reject patterns that run too slowly, since one bad pattern could delay every user.
+Built:
 
-A new **Rule manager** role edits and tests rules. It doesn't grant access to log content.
+- **Rule editor:** PHI types, score per type, patterns, always-catch and always-ignore lists. Each person has their own draft.
+- **Test before publishing:** a draft runs against saved, made-up examples next to the rules in force. The page lists what changes and marks changes that could let PHI through. Publishing a draft that misses a known detail needs an explicit confirmation, which is audited.
+- **Versions:** each published policy is numbered, never changed, and recorded on every check. An old one can be published again. Every server asks the database for the newest version on each check, so a publish applies at once.
+- **Pattern safety:** every repeat in a new pattern needs a limit, and the pattern must pass a timed test on the ProPHIbit server before Presidio sees it. This catches the common kinds of slow pattern, not every kind.
+- **Placeholders of removed types** stay protected, because old conversations can still hold them.
+
+Not built yet:
+
+- **Approval:** at work, a second person approves a change. Loosening a rule can leak PHI. Today one rule manager can publish alone.
+- **Report a mistake:** users flag a false alarm or a miss, which feeds the examples after the PHI is replaced with made-up values.
+- **Masking style, and block or mask, per type.**
+
+The **Rule manager** role edits, tests and publishes rules. It doesn't grant access to log content.
 
 ## Known gaps
 
@@ -274,7 +281,7 @@ Both run the same server and plugin. Only `server_url`, the token and the server
 1. **Server:** API with `/v1/check`, Presidio, the log, feature flags and retention, run with Docker Compose.
 2. **Plugin:** prompts, tool results, files and placeholder protection.
 3. **Log viewer and dashboard (built):** sign-in, roles and the audit trail. Must exist before any real PHI is logged.
-4. **Rule management:** rule editor, versions and test set, starting with record number and member ID rules. Until then, rules live in a versioned file on the server.
+4. **Rule management (built, except approval):** rule editor, versions and test examples. Approval by a second person is needed before work use.
 5. **Work readiness:** company sign-in, managed rollout, approved retention periods, audit copy.
 
 ## Decisions

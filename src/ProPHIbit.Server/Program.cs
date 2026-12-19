@@ -4,15 +4,13 @@ using ProPHIbit.Server;
 const int MaxContentLength = 500_000;
 
 var builder = WebApplication.CreateBuilder(args);
-var policyPath = builder.Configuration["PolicyPath"] ?? Path.Combine(AppContext.BaseDirectory, "policy.json");
-var policy = Policy.Load(policyPath);
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = Policy.Json.PropertyNamingPolicy);
 builder.Services.AddHttpClient("presidio", c => c.Timeout = TimeSpan.FromSeconds(15));
-builder.Services.AddSingleton(policy);
 builder.Services.AddSingleton<ContentCipher>();
 builder.Services.AddSingleton<Store>();
 builder.Services.AddSingleton<PresidioClient>();
+builder.Services.AddSingleton<RuleStore>();
 builder.Services.AddHostedService<RetentionJob>();
 builder.Services.AddSite();
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 4 * 1024 * 1024);
@@ -20,9 +18,11 @@ builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 4 * 1024 * 1
 var app = builder.Build();
 var store = app.Services.GetRequiredService<Store>();
 await store.CreateSchemaAsync();
+var rules = app.Services.GetRequiredService<RuleStore>();
+await rules.SeedAsync(Path.Combine(AppContext.BaseDirectory, "policy.json"), Path.Combine(AppContext.BaseDirectory, "detection-cases.json"));
 
 // Commands run on the server itself: add-user <name> [--admin] | disable-user <name> | set-setting <name> <value> | purge
-// Website accounts: add-site-user <name> <role>... | disable-site-user <name>
+// Website accounts: add-site-user <name> <role>... | set-site-roles <name> <role>... | disable-site-user <name>
 switch (args)
 {
     case ["add-user", var name, .. var rest]:
@@ -37,6 +37,13 @@ switch (args)
         return 0;
     case ["add-site-user", ..]:
         Console.WriteLine($"Use: add-site-user <name> <role>...  Roles: {string.Join(", ", SiteStore.AllRoles)}");
+        return 1;
+    case ["set-site-roles", var name, .. var roles] when roles.Length > 0 && roles.All(SiteStore.AllRoles.Contains):
+        var changed = await app.Services.GetRequiredService<SiteStore>().SetRolesAsync(name, roles, "server-console");
+        Console.WriteLine(changed ? $"{name} is now: {string.Join(", ", roles)}." : "No active website user with that name.");
+        return changed ? 0 : 1;
+    case ["set-site-roles", ..]:
+        Console.WriteLine($"Use: set-site-roles <name> <role>...  Roles: {string.Join(", ", SiteStore.AllRoles)}");
         return 1;
     case ["disable-site-user", var name]:
         var siteDisabled = await app.Services.GetRequiredService<SiteStore>().DisableUserAsync(name, "server-console");
@@ -86,19 +93,21 @@ api.MapPost("/check", async (CheckRequest request, HttpContext http, PresidioCli
     var ct = http.RequestAborted;
     var checkId = Guid.NewGuid();
     var clock = Stopwatch.StartNew();
-    CheckRecord Record(string action, string? masked, IReadOnlyList<Finding> findings) =>
-        new(checkId, user.Name, request, action, policy.Version, (int)clock.ElapsedMilliseconds, masked, findings);
     Dictionary<string, int>? settings = null;
+    Policy? policy = null;
+    CheckRecord Record(string action, string? masked, IReadOnlyList<Finding> findings) =>
+        new(checkId, user.Name, request, action, policy?.Version ?? "unknown", (int)clock.ElapsedMilliseconds, masked, findings);
     // In log-only mode the answer is always "allow"; only the log says what would have happened.
     IResult Answer(string action, string? masked, List<FindingCount> counts)
     {
         var logOnly = settings![Store.LogOnly] == 1;
-        return Results.Ok(new CheckResponse(checkId, logOnly ? "allow" : action, logOnly || action != "mask" ? null : masked, counts, policy.Version, logOnly));
+        return Results.Ok(new CheckResponse(checkId, logOnly ? "allow" : action, logOnly || action != "mask" ? null : masked, counts, policy!.Version, logOnly));
     }
 
     try
     {
         settings = await store.GetSettingsAsync(ct);
+        policy = await rules.GetCurrentAsync(ct);
 
         // Images and documents can't be checked. The plugin sends a description, never the file.
         if (request.Event == "Media")
@@ -111,12 +120,12 @@ api.MapPost("/check", async (CheckRequest request, HttpContext http, PresidioCli
         // writing <PERSON> back to a file would destroy the real value.
         if (request.Event == "PreToolUse")
         {
-            var toolAction = PlaceholderGuard.Blocks(request.ToolName, request.Content, policy.Types.Keys) ? "block" : "allow";
+            var toolAction = PlaceholderGuard.Blocks(request.ToolName, request.Content, policy.KnownTypes) ? "block" : "allow";
             await store.SaveCheckAsync(Record(toolAction, request.Content, []), settings, ct);
             return Answer(toolAction, null, []);
         }
 
-        List<Finding> findings = string.IsNullOrWhiteSpace(request.Content) ? [] : await presidio.AnalyzeAsync(request.Content, ct);
+        List<Finding> findings = string.IsNullOrWhiteSpace(request.Content) ? [] : await presidio.AnalyzeAsync(policy, request.Content, ct);
         var masked = findings.Count == 0 ? request.Content : await presidio.MaskAsync(request.Content, findings, ct);
         var action = findings.Count == 0 ? "allow" : "mask";
         // Saved before answering: if the log can't be written, the caller gets an error and must block.

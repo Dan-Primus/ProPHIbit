@@ -82,8 +82,8 @@ public sealed class AuditRow
 /// <summary>Website accounts, and reading the log. Callers write the audit entry before returning data.</summary>
 public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store store)
 {
-    public const string Viewer = "viewer", Investigator = "investigator", Administrator = "administrator";
-    public static readonly string[] AllRoles = [Viewer, Investigator, Administrator];
+    public const string Viewer = "viewer", Investigator = "investigator", Administrator = "administrator", RuleManager = "rule-manager";
+    public static readonly string[] AllRoles = [Viewer, Investigator, RuleManager, Administrator];
     public const int PageSize = 50;
 
     private const int SaltSize = 16, HashSize = 32, Iterations = 600_000;
@@ -124,6 +124,16 @@ public sealed class SiteStore(IConfiguration config, ContentCipher cipher, Store
             IF @@ROWCOUNT = 0 INSERT dbo.SiteUsers (Name, PasswordHash, Roles, Stamp) VALUES (@name, @hash, @roleText, NEWID());
             """, new { name, hash = HashPassword(password, RandomNumberGenerator.GetBytes(SaltSize)), roleText });
         return password;
+    }
+
+    /// <summary>Changes an account's roles and keeps its password. The person has to sign in again.</summary>
+    public async Task<bool> SetRolesAsync(string name, IEnumerable<string> roles, string actor)
+    {
+        var roleText = string.Join(' ', roles.Distinct());
+        await store.AuditAsync(actor, "site_user_saved", $"user={name} roles={roleText}");
+        await using var db = new SqlConnection(_log);
+        return await db.ExecuteAsync(
+            "UPDATE dbo.SiteUsers SET Roles = @roleText, Stamp = NEWID() WHERE Name = @name AND DisabledAt IS NULL", new { name, roleText }) == 1;
     }
 
     public async Task<bool> DisableUserAsync(string name, string actor)

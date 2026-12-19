@@ -1,12 +1,13 @@
 # End-to-end test of the website's sign-in, roles and audit trail. Made-up data only.
-# Run it on the server's own PC, against a lab server: it creates temporary accounts, adds log entries,
+# Run it on the server's own PC, against the test server (docker compose --profile test up -d --build api-test).
+# It creates temporary accounts, adds log entries,
 # and disables the accounts when it finishes.
-param([string]$Url = 'http://127.0.0.1:5080')
+param([string]$Url = 'http://127.0.0.1:5081', [string]$Service = 'api-test')
 $script:failed = 0
 $id = [Guid]::NewGuid().ToString('N').Substring(0, 8)
 $names = @{ viewer = "test-viewer-$id"; investigator = "test-investigator-$id"; administrator = "test-administrator-$id"; plugin = "test-plugin-$id"; marker = "test-marker-$id" }
 
-function Invoke-Server { docker compose exec -T api dotnet ProPHIbit.Server.dll @args }
+function Invoke-Server { docker compose --profile test exec -T $Service dotnet ProPHIbit.Server.dll @args }
 
 function Test-That([string]$Name, [bool]$Ok, $Detail) {
     if ($Ok) { Write-Host "  ok    $Name" -ForegroundColor Green }

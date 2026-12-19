@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Sql\*.sql" LogicalName="%(Filename)%(Extension)" />
-    <Content Update="policy.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="policy.json;detection-cases.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Dapper" Version="2.1.100" />

@@ -12,15 +12,24 @@ services:
       ConnectionStrings__Log: "Server=sql;Database=ProPHIbit;User Id=sa;Password=${MSSQL_SA_PASSWORD:?run setup.ps1 first};TrustServerCertificate=true"
       ConnectionStrings__Audit: "Server=sql;Database=ProPHIbitAudit;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=true"
       DataKey: "${PROPHIBIT_DATA_KEY:?run setup.ps1 first}"
-      PolicyPath: /config/policy.json
       Presidio__Analyzer: http://analyzer:3000
       Presidio__Anonymizer: http://anonymizer:3000
-    volumes:
-      - ./src/ProPHIbit.Server/policy.json:/config/policy.json:ro
     depends_on:
       sql: { condition: service_healthy }
       analyzer: { condition: service_started }
       anonymizer: { condition: service_started }
+
+  # For the test scripts: the same server with its own databases, so tests never touch the real rules or log.
+  # docker compose --profile test up -d --build api-test
+  api-test:
+    extends: api
+    profiles: [test]
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:5081:8080"
+    environment:
+      ConnectionStrings__Log: "Server=sql;Database=ProPHIbitTest;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=true"
+      ConnectionStrings__Audit: "Server=sql;Database=ProPHIbitAuditTest;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=true"
 
   analyzer:
     image: mcr.microsoft.com/presidio-analyzer:latest

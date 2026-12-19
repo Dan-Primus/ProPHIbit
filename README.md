@@ -2,7 +2,7 @@
 
 Keeps PHI out of Claude Code. See [docs/architecture.md](docs/architecture.md) for the design.
 
-**Status:** the server, plugin, log viewer and dashboard work in the lab. Use made-up data only. See the known gaps in the design before considering real PHI.
+**Status:** the server, plugin, log viewer, dashboard and rules page work in the lab. Use made-up data only. See the known gaps in the design before considering real PHI.
 
 ## Run the server
 
@@ -16,21 +16,27 @@ Other server commands: `disable-user <name>` and `purge`.
 
 Back up `PROPHIBIT_DATA_KEY`. Without it, stored originals can't be read.
 
-## Website: dashboard and log
+## Website: dashboard, log and rules
 
 Open the server's address in a browser: `http://127.0.0.1:5080` in the lab. Accounts are separate from plugin tokens and are made on the server:
 
 `docker compose exec api dotnet ProPHIbit.Server.dll add-site-user <name> <role>...`
 
-This prints a generated password once. Save it in a password manager. Running it again replaces the password and roles and ends the person's sessions. `disable-site-user <name>` removes access at once.
+This prints a generated password once. Save it in a password manager. Running it again replaces the password and roles and ends the person's sessions. `set-site-roles <name> <role>...` replaces the roles and keeps the password. `disable-site-user <name>` removes access at once.
 
 | Role | Can do |
 |---|---|
 | `viewer` | See the dashboard, search the log and see masked text |
 | `investigator` | Also see the dashboard for one person, and reveal an original after giving a reason |
+| `rule-manager` | Edit, test and publish detection rules. Can't see the log without one of the other roles. |
 | `administrator` | Read the audit trail. Can't see the log without one of the other roles. |
 
-Run `.\test-site.ps1` after changing it. It makes temporary accounts, adds log entries and disables the accounts when done.
+To test a change, start the test server, which has its own databases, and run both scripts:
+
+1. `docker compose --profile test up -d --build api-test`
+2. `.\test-site.ps1`
+3. `.\test-rules.ps1`, at least a minute later because of the sign-in limit
+4. `docker compose --profile test stop api-test`
 
 ## Plugin
 
@@ -50,13 +56,16 @@ Nothing is masked or blocked, **so PHI reaches Claude**. The log shows "Would ma
 
 ## Detection rules
 
-Edit `src/ProPHIbit.Server/policy.json`, change its `version`, then run `docker compose restart api`.
+Edit them on the website's Rules page, with the `rule-manager` role. Changes are saved as your own draft. Test the draft, then publish it: it applies to everyone from the next check, with no restart. To undo a change, use an old version as a draft and publish it.
 
-- `types`: which kinds of PHI to look for, and the minimum score for each.
-- `patterns`: custom rules. `context` words raise the score when they appear nearby. Use single words in their base form ("admit", not "admitted"). Very common words such as "see" are ignored, so put those and any phrases in the pattern itself.
-- `always_catch` and `always_ignore`: word lists. Ignored words match exactly and only when they stand alone, so "Jack Docker" is still masked. Never add a word that is also a person's name.
+- **Types:** which kinds of PHI to look for, and the minimum score (cutoff) for each.
+- **Patterns:** custom rules. Nearby words raise the score. Use single words in their base form ("admit", not "admitted"). Very common words such as "see" are ignored, so put those and any phrases in the pattern itself. Every repeat needs a limit of 100 or less, because one slow pattern would hold up everyone's checks.
+- **Word lists:** ignored words match exactly and only when they stand alone, so "Jack Docker" is still masked. Never add a word that is also a person's name.
+- **Test examples:** made-up texts that every draft is tested against. Add real false alarms, reworded so they hold no real data.
 
-After any change, run `.\tests\test-detection.ps1`. It reports false alarms and fails if any made-up identifier in `tests/detection-cases.json` is missed. Add real false alarms to that file, reworded so they hold no real data.
+`policy.json` and `detection-cases.json` in `src/ProPHIbit.Server` only fill a new, empty database. Editing them later changes nothing.
+
+`.\tests\test-detection.ps1` checks a running server against the examples in `detection-cases.json`.
 
 ## API
 

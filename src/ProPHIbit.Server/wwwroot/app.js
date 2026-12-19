@@ -49,6 +49,7 @@ async function call(path, body) {
 }
 
 const rules = rulesPage({ $, el, label, withMarks, call, when });
+const about = aboutPages({ $, el, call });
 
 // Signing in and out
 
@@ -110,10 +111,11 @@ for (const type of ['click', 'keydown']) addEventListener(type, resetIdle);
 
 function route() {
   if (!me) return;
-  const pages = { ...(me.can_read_log && { dashboard: loadDashboard, log: loadLog }), ...(me.can_edit_rules && { rules: rules.load }), ...(me.can_read_audit && { audit: loadAudit }) };
+  const pages = { ...(me.can_read_log && { dashboard: loadDashboard, log: loadLog }), ...(me.can_edit_rules && { rules: rules.load }), ...(me.can_read_audit && { audit: loadAudit }),
+    'release-notes': about.loadNotes, about: about.loadAbout };
   const page = location.hash.slice(1) in pages ? location.hash.slice(1) : Object.keys(pages)[0];
   clearDetail(); hideTip();
-  for (const name of ['dashboard', 'log', 'rules', 'audit']) {
+  for (const name of ['dashboard', 'log', 'rules', 'audit', 'release-notes', 'about']) {
     $(name).hidden = name !== page;
     if (name === page) $(`nav-${name}`).setAttribute('aria-current', 'page'); else $(`nav-${name}`).removeAttribute('aria-current');
   }

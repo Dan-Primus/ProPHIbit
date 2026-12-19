@@ -31,6 +31,8 @@ This prints a generated password once. Save it in a password manager. Running it
 | `rule-manager` | Edit, test and publish detection rules. Can't see the log without one of the other roles. |
 | `administrator` | Read the audit trail. Can't see the log without one of the other roles. |
 
+Everyone who can sign in also sees **Release notes**, which lists the commits, and **About**, which lists every dependency and its version. Both are filled in when the server is built with Docker, so a commit shows up after the next build.
+
 To test a change, start the test server, which has its own databases, and run the scripts:
 
 1. `docker compose --profile test up -d --build api-test`

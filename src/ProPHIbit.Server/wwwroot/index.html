@@ -7,6 +7,7 @@
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="app.css">
 <script src="rules.js" defer></script>
+<script src="about.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -33,6 +34,8 @@
       <a href="#log" id="nav-log">Log</a>
       <a href="#rules" id="nav-rules">Rules</a>
       <a href="#audit" id="nav-audit">Audit trail</a>
+      <a href="#release-notes" id="nav-release-notes">Release notes</a>
+      <a href="#about" id="nav-about">About</a>
     </nav>
     <div id="who"><b id="who-name"></b><span id="who-roles"></span><button id="sign-out" class="plain">Sign out</button></div>
   </aside>
@@ -194,6 +197,30 @@
       <p id="audit-message" class="message" role="status"></p>
       <button id="audit-older" type="button" hidden>Show older</button>
     </section>
+  </main>
+
+  <main id="release-notes" hidden>
+    <section class="band"><div class="band-title"><h1>Release notes</h1><span>Every change to ProPHIbit, newest first</span></div></section>
+    <div class="rules-body">
+      <p id="notes-message" class="message" role="status"></p>
+      <div id="notes-list"></div>
+    </div>
+  </main>
+
+  <main id="about" hidden>
+    <section class="band"><div class="band-title"><h1>About ProPHIbit</h1><span id="about-version"></span></div></section>
+    <div class="rules-body">
+      <section class="prose">
+        <p>ProPHIbit keeps protected health information (PHI) out of Claude Code. A plugin on each person's PC sends prompts, files and tool results to this server, which finds PHI and replaces it with placeholders such as &lt;PERSON&gt; before Claude sees it.</p>
+        <p>The server finds PHI with Microsoft Presidio, your own detection rules, and built-in checks for FHIR records. It logs every check so there is one place to see what was found and what was done. This website shows that log and manages the rules.</p>
+        <p>Detection isn't perfect, so some PHI can be missed. In log-only mode, PHI is recorded but not masked.</p>
+      </section>
+      <section><h2>What it's built with</h2>
+        <p class="quiet">Every part and its version. Indented items are needed by the item above them.</p>
+        <p id="about-message" class="message" role="status"></p>
+        <div id="about-parts"></div>
+      </section>
+    </div>
   </main>
 </div>
 </body>

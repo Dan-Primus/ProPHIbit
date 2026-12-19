@@ -1,9 +1,20 @@
 # Lab setup. Run .\setup.ps1 once, then: docker compose up -d --build
 name: prophibit
 
+# Fixed versions, so what runs is what was tested and what the About page lists. To update, change the part after
+# the @ and rebuild. `docker buildx imagetools inspect mcr.microsoft.com/presidio-analyzer:latest` shows the newest.
+x-analyzer: &analyzer mcr.microsoft.com/presidio-analyzer@sha256:286e3fa7f3a7426e775e8564fe1870f1ba8f999d3ab8bbb8cc46a44355d9d6e9
+x-anonymizer: &anonymizer mcr.microsoft.com/presidio-anonymizer@sha256:a10a12a2a613d13cf29d3ad3641e3258444dd8c90403dd644a0a114c472c2483
+
 services:
   api:
-    build: src/ProPHIbit.Server
+    build:
+      context: src/ProPHIbit.Server
+      additional_contexts:
+        history: .git # for the Release notes page
+      args:
+        ANALYZER_IMAGE: *analyzer
+        ANONYMIZER_IMAGE: *anonymizer
     restart: unless-stopped
     ports:
       - "127.0.0.1:5080:8080" # plain HTTP, so this PC only. Add HTTPS before opening it up.
@@ -32,14 +43,14 @@ services:
       ConnectionStrings__Audit: "Server=sql;Database=ProPHIbitAuditTest;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=true"
 
   analyzer:
-    image: mcr.microsoft.com/presidio-analyzer:latest
+    image: *analyzer
     restart: unless-stopped
     networks: [private]
     environment:
       GUNICORN_CMD_ARGS: --no-control-socket # avoids an intermittent hang at startup
 
   anonymizer:
-    image: mcr.microsoft.com/presidio-anonymizer:latest
+    image: *anonymizer
     restart: unless-stopped
     networks: [private]
     environment:

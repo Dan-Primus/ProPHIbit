@@ -186,6 +186,7 @@ public static class Site
         });
 
         signedIn.MapRules();
+        signedIn.MapAbout();
     }
 
     // The database is checked on every call, so disabling someone or changing their roles works at once.

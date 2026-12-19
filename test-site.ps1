@@ -65,6 +65,7 @@ try {
     Test-That 'search is refused' ((Invoke-Site 'site/log/search' @{}).Status -eq 401)
     Test-That 'reveal is refused' ((Invoke-Site "site/log/checks/$checkId/reveal" @{ reason = 'a long enough reason' }).Status -eq 401)
     Test-That 'audit trail is refused' ((Invoke-Site 'site/audit' @{}).Status -eq 401)
+    foreach ($path in 'site/release-notes', 'site/about') { Test-That "$path is refused" ((Invoke-Site $path).Status -eq 401) }
     Test-That 'a plugin token is refused' ((Invoke-Site 'site/me' $null $null @{ 'X-ProPHIbit' = '1'; Authorization = "Bearer $token" }).Status -eq 401)
     Test-That 'wrong password is refused' ((Connect-Site $names.viewer 'wrong').Status -eq 401)
     Test-That 'unknown name is refused' ((Connect-Site "nobody-$id" 'wrong').Status -eq 401)
@@ -87,6 +88,17 @@ try {
     Test-That 'opens the check, masked' ($r.Status -eq 200 -and $r.Data.masked_content -match '<PERSON>' -and $r.Data.masked_content -notmatch 'Smith|0147') $r
     Test-That 'cannot reveal' ((Invoke-Site "site/log/checks/$checkId/reveal" @{ reason = 'a long enough reason' } $viewer.Session).Status -eq 403)
     Test-That 'cannot read the audit trail' ((Invoke-Site 'site/audit' @{} $viewer.Session).Status -eq 403)
+
+    Write-Host 'Release notes and About'
+    $commits = @((Invoke-Site 'site/release-notes' $null $viewer.Session).Data.commits)
+    Test-That 'release notes match the repository' ($commits.Count -ge 1 -and $commits[0].title -eq (git log -1 --format=%s) -and $commits.Count -eq [Math]::Min(500, [int](git rev-list --count HEAD))) $commits[0]
+    Test-That 'and leave out credits' (-not ($commits.text -match 'Co-Authored-By'))
+    $about = (Invoke-Site 'site/about' $null $viewer.Session).Data
+    Test-That 'every main part has a version' (@($about.parts).Count -eq 4 -and @($about.parts | Where-Object { -not $_.version }).Count -eq 0) $about.parts.name
+    $client = $about.parts[0].parts | Where-Object { $_.name -eq 'Microsoft.Data.SqlClient' }
+    Test-That 'dependencies are nested' ($client.version -and @($client.parts).Count -gt 0) $client
+    $spacy = $about.parts[1].parts | Where-Object { $_.name -eq 'spacy' }
+    Test-That 'and so are Presidio''s' ($spacy.version -and ($spacy.parts.name -contains 'thinc')) $spacy.name
 
     Write-Host 'Investigator'
     $investigator = Connect-Site $names.investigator $passwords.investigator

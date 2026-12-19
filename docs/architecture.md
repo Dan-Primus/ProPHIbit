@@ -199,6 +199,14 @@ Design rules:
 
 Close calls are findings less than 0.05 above their cutoff under the current rules. Findings just below a cutoff would show possible misses, but the server doesn't record those yet.
 
+### Release notes and About
+
+Open to every signed-in role, because neither holds log data.
+
+- **Release notes** lists the latest 500 commits. The Docker build reads them from the repository's history and keeps only the ID, date and message.
+- **About** describes ProPHIbit and lists every dependency with its version, indented under what needs it. Server packages come from the build's own list, Presidio's from its images during the build, and the SQL Server version from the database itself.
+- Presidio's images are fixed by digest in `compose.yaml`, so the list matches what runs.
+
 ## Managing detection rules
 
 ProPHIbit needs its own rule management. Presidio has no admin screen, rule history or approvals. ProPHIbit stores the rules and sends them with each request, so Presidio stays a standard container and needs no restart when a rule changes.

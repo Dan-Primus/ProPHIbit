@@ -164,6 +164,16 @@ input[type=checkbox] { width: 22px; height: 22px; min-height: 0; flex: none; acc
 #rules-try { display: grid; gap: 8px; justify-items: start; }
 #rules-try-result { margin: 14px 0 6px; gap: 16px 32px; }
 
+/* Release notes and About */
+#notes-list, #about-parts { display: grid; gap: 32px; }
+#notes-list article { padding: 14px 0 16px; border-bottom: 1px solid var(--line); max-width: 80ch; }
+#notes-list h3 { margin: 0 0 4px; }
+#notes-list p + p, #notes-list ul { margin-top: 8px; }
+.prose { display: grid; gap: 12px; max-width: 80ch; }
+.version { color: var(--slate); font-weight: 400; font-variant-numeric: tabular-nums; }
+.rules-body .tree, .rules-body .tree ul { list-style: none; padding-left: 0; }
+.rules-body .tree ul { margin-left: 6px; padding-left: 20px; border-left: 1px solid var(--line); }
+
 @media (max-width: 1100px) {
   .columns { flex-direction: column; }
   .columns .list { border-right: 0; }

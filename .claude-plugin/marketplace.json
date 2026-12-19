@@ -1,0 +1,7 @@
+{
+  "name": "prophibit",
+  "owner": { "name": "ProPHIbit" },
+  "plugins": [
+    { "name": "prophibit", "source": "./plugin", "description": "Masks PHI before Claude sees it." }
+  ]
+}

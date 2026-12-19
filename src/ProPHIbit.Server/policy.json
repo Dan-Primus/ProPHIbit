@@ -1,0 +1,57 @@
+{
+  "version": "2026-12-18.2",
+  "language": "en",
+  "types": {
+    "PERSON": 0.6,
+    "LOCATION": 0.6,
+    "PHONE_NUMBER": 0.4,
+    "EMAIL_ADDRESS": 0.5,
+    "US_SSN": 0.4,
+    "US_DRIVER_LICENSE": 0.4,
+    "US_PASSPORT": 0.4,
+    "US_BANK_NUMBER": 0.4,
+    "CREDIT_CARD": 0.5,
+    "MEDICAL_LICENSE": 0.5,
+    "MRN": 0.6,
+    "PATIENT_DATE": 0.6
+  },
+  "patterns": [
+    {
+      "type": "MRN",
+      "regex": "\\b[0-9]{6,10}\\b",
+      "score": 0.3,
+      "context": [
+        "mrn",
+        "chart"
+      ]
+    },
+    {
+      "type": "MRN",
+      "regex": "(?<=\\b[Mm]edical [Rr]ecord(?: [Nn]umber| [Nn]o\\.?| #)?(?: is)?:? ?#?)[0-9]{6,10}\\b",
+      "score": 0.7
+    },
+    {
+      "type": "PATIENT_DATE",
+      "regex": "\\b(?:[0-9]{1,2}[/-][0-9]{1,2}[/-](?:[0-9]{4}|[0-9]{2})|[0-9]{4}-[0-9]{2}-[0-9]{2})\\b",
+      "score": 0.3,
+      "context": [
+        "dob",
+        "birth",
+        "bear",
+        "patient",
+        "visit",
+        "admit",
+        "discharge",
+        "decease",
+        "die"
+      ]
+    },
+    {
+      "type": "PATIENT_DATE",
+      "regex": "(?<=\\b[Ss]een (?:[a-z]+ ){0,3})(?:[0-9]{1,2}[/-][0-9]{1,2}[/-](?:[0-9]{4}|[0-9]{2})|[0-9]{4}-[0-9]{2}-[0-9]{2})\\b",
+      "score": 0.7
+    }
+  ],
+  "always_catch": {},
+  "always_ignore": ["Claude", "Claude Code", "Anthropic"]
+}

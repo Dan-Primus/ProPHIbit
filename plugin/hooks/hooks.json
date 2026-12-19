@@ -1,0 +1,16 @@
+{
+  "modules": ["./register.ts"],
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{ [ -n \"$PROPHIBIT_SESSION\" ] && grep -q \"\\\"session_id\\\": *\\\"$PROPHIBIT_SESSION\\\"\"; } || { echo 'ProPHIbit blocked this: its masking is not running, so PHI could reach Claude. Update Claude Code, then check the plugin with /plugin.' >&2; exit 2; }",
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

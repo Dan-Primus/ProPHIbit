@@ -1,0 +1,64 @@
+# Lab setup. Run .\setup.ps1 once, then: docker compose up -d --build
+name: prophibit
+
+services:
+  api:
+    build: src/ProPHIbit.Server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5080:8080" # plain HTTP, so this PC only. Add HTTPS before opening it up.
+    networks: [public, private]
+    environment:
+      ConnectionStrings__Log: "Server=sql;Database=ProPHIbit;User Id=sa;Password=${MSSQL_SA_PASSWORD:?run setup.ps1 first};TrustServerCertificate=true"
+      ConnectionStrings__Audit: "Server=sql;Database=ProPHIbitAudit;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=true"
+      DataKey: "${PROPHIBIT_DATA_KEY:?run setup.ps1 first}"
+      PolicyPath: /config/policy.json
+      Presidio__Analyzer: http://analyzer:3000
+      Presidio__Anonymizer: http://anonymizer:3000
+    volumes:
+      - ./src/ProPHIbit.Server/policy.json:/config/policy.json:ro
+    depends_on:
+      sql: { condition: service_healthy }
+      analyzer: { condition: service_started }
+      anonymizer: { condition: service_started }
+
+  analyzer:
+    image: mcr.microsoft.com/presidio-analyzer:latest
+    restart: unless-stopped
+    networks: [private]
+    environment:
+      GUNICORN_CMD_ARGS: --no-control-socket # avoids an intermittent hang at startup
+
+  anonymizer:
+    image: mcr.microsoft.com/presidio-anonymizer:latest
+    restart: unless-stopped
+    networks: [private]
+    environment:
+      GUNICORN_CMD_ARGS: --no-control-socket
+
+  sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    restart: unless-stopped
+    networks: [private]
+    environment:
+      # Set to Y in .env only after reading the licence: https://go.microsoft.com/fwlink/?linkid=857698
+      ACCEPT_EULA: "${ACCEPT_EULA:?set ACCEPT_EULA=Y in .env after reading the SQL Server licence}"
+      MSSQL_PID: Developer # free, not licensed for production
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD}"
+      MSSQL_MEMORY_LIMIT_MB: 2048
+    volumes:
+      - sql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+networks:
+  public:
+  private:
+    internal: true # Presidio and SQL Server can't be reached from outside, or reach out
+
+volumes:
+  sql-data:

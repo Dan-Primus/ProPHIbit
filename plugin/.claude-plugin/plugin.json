@@ -1,0 +1,18 @@
+{
+  "name": "prophibit",
+  "version": "0.1.0",
+  "description": "Masks PHI in prompts, files and tool results before Claude sees them, using a central ProPHIbit server.",
+  "userConfig": {
+    "server_url": {
+      "type": "string",
+      "title": "ProPHIbit server URL",
+      "description": "For example https://prophibit.example.com. Plain http works only for a server on this PC. Until this is set, everything is blocked."
+    },
+    "api_token": {
+      "type": "string",
+      "title": "Access token",
+      "description": "From your ProPHIbit administrator.",
+      "sensitive": true
+    }
+  }
+}

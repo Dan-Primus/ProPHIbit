@@ -3,6 +3,7 @@
 globalThis.rulesPage = ({ $, el, label, withMarks, call, when }) => {
   const SAVE_AFTER_MS = 800;
   let page = null, draft = null, basedOn = '', isChanged = false, ticket = 0, saveTimer, nextId = 0;
+  let previewTimer, previewing = false, previewAgain = false, edits = 0;
 
   const cutoff = value => Number(value).toFixed(2);
   const copy = value => JSON.parse(JSON.stringify(value));
@@ -46,10 +47,12 @@ globalThis.rulesPage = ({ $, el, label, withMarks, call, when }) => {
   function clear() {
     ticket++;
     clearTimeout(saveTimer);
+    clearTimeout(previewTimer);
     page = draft = null;
-    for (const id of ['rules-summary', 'rules-message', 'rules-types', 'rules-patterns', 'rules-catch', 'rules-versions', 'rules-examples', 'rules-try-result', 'rules-image-result', 'rules-changes', 'rules-differences', 'rules-scores', 'rules-problem-list'])
+    for (const id of ['rules-summary', 'rules-message', 'rules-types', 'rules-patterns', 'rules-catch', 'rules-versions', 'rules-examples', 'rules-try-result', 'rules-live-examples', 'rules-live-status', 'rules-image-result', 'rules-changes', 'rules-differences', 'rules-scores', 'rules-problem-list'])
       $(id).replaceChildren();
-    for (const id of ['rules-ignore', 'rules-try-text', 'rules-note', 'rules-image-file', 'example-text', 'example-parts', 'rules-new-type']) $(id).value = '';
+    for (const id of ['rules-ignore', 'rules-note', 'rules-image-file', 'example-text', 'example-parts', 'rules-new-type']) $(id).value = '';
+    $('rules-try-text').value = $('rules-try-text').defaultValue;
     hideResult();
   }
 
@@ -62,6 +65,7 @@ globalThis.rulesPage = ({ $, el, label, withMarks, call, when }) => {
     $('rules-message').textContent = 'Saving draft…';
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, SAVE_AFTER_MS);
+    previewSoon();
   }
 
   async function save() {
@@ -175,6 +179,7 @@ globalThis.rulesPage = ({ $, el, label, withMarks, call, when }) => {
 
   function drawExamples(examples) {
     page.examples = examples;
+    previewSoon();
     const ordinary = examples.filter(e => !e.must_mask.length).length;
     $('rules-example-count').textContent = `${examples.length} examples: ${examples.length - ordinary} with details that must be masked, and ${ordinary} where nothing should be.`;
     $('rules-examples').replaceChildren(...examples.map(e => el('tr', {}, el('td', { className: 'wide' }, e.text), el('td', {}, e.must_mask.join(', ') || 'Nothing'),
@@ -265,13 +270,58 @@ globalThis.rulesPage = ({ $, el, label, withMarks, call, when }) => {
     $('rules-catch').lastElementChild.querySelector('textarea').focus();
   });
 
-  $('rules-try').addEventListener('submit', e => {
-    e.preventDefault();
-    const show = (name, text) => el('div', {}, el('b', {}, name), el('div', { className: 'content' }, ...withMarks(text)));
-    run(e.target.querySelector('button'), 'Trying…', 'rules/try', { rules: draft, text: $('rules-try-text').value },
-      data => $('rules-try-result').replaceChildren(...(isChanged ? [show('In force now', data.now), show('This draft', data.draft)] : [show('Result', data.now)])),
-      error => $('rules-try-result').replaceChildren(el('p', { className: 'bad' }, [error.message, ...(error.problems ?? [])].join(' '))));
-  });
+  // Live preview. One request at a time, so it can't hold up everyone's checks, and it always ends on the newest rules.
+
+  function previewSoon() {
+    edits++;
+    $('rules-live-status').textContent = 'Updating…';
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(preview, 400);
+  }
+
+  async function preview() {
+    if (!draft) return;
+    if (previewing) { previewAgain = true; return; }
+    previewing = true;
+    const mine = ticket, edit = edits, rules = copy(draft), text = $('rules-try-text').value, status = $('rules-live-status');
+    const isOld = () => mine !== ticket || edit !== edits;
+    const show = (name, masked) => el('div', {}, el('b', {}, name), el('div', { className: 'content' }, ...withMarks(masked)));
+    try {
+      if (text.trim()) {
+        const data = await call('rules/try', { rules, text });
+        if (isOld()) return;
+        $('rules-try-result').replaceChildren(...(isChanged ? [show('In force now', data.now), show('This draft', data.draft)] : [show('Result', data.now)]));
+      } else $('rules-try-result').replaceChildren();
+
+      if (!isChanged) $('rules-live-examples').replaceChildren();
+      else {
+        status.textContent = 'Checking the test examples…';
+        const { report } = await call('rules/test', { rules });
+        if (isOld()) return;
+        showLiveExamples(report);
+      }
+      status.textContent = 'Up to date.';
+    } catch (error) {
+      if (isOld()) return;
+      // Old results would look as if they were for these rules.
+      $('rules-try-result').replaceChildren();
+      $('rules-live-examples').replaceChildren();
+      status.textContent = [error.message, ...(error.problems ?? [])].join(' ');
+    } finally {
+      previewing = false;
+      if (previewAgain) { previewAgain = false; preview(); }
+    }
+  }
+
+  function showLiveExamples(report) {
+    const leaks = report.results.flatMap(r => r.draft.missed.filter(part => !r.now.missed.includes(part)));
+    const more = leaks.length - 5;
+    $('rules-live-examples').replaceChildren(el('b', {}, 'Test examples'),
+      el('p', {}, `Details missed: ${report.draft.missed} of ${report.identifiers} (${report.now.missed} now). False alarms: ${report.draft.false_alarms} of ${report.ordinary} (${report.now.false_alarms} now).`),
+      ...(leaks.length ? [el('p', { className: 'bad' }, 'These would newly get through:'), el('ul', {}, ...leaks.slice(0, 5).map(part => el('li', {}, part)), ...(more > 0 ? [el('li', {}, `and ${more} more`)] : []))] : []));
+  }
+
+  $('rules-try-text').addEventListener('input', previewSoon);
 
   // Drawn on a canvas, because the page's security policy allows no images from outside the server.
   async function picture(name, blob) {

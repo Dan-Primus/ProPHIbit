@@ -165,8 +165,10 @@ input[type=checkbox] { width: 22px; height: 22px; min-height: 0; flex: none; acc
 .code { font-family: Consolas, monospace; }
 .pair > div { flex: 1 1 320px; }
 #rules-catch { display: grid; gap: 14px; }
-#rules-try { display: grid; gap: 8px; justify-items: start; }
-#rules-try-result { margin: 14px 0 6px; gap: 16px 32px; }
+.live { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); gap: 32px; align-items: start; }
+.live-rules { display: grid; gap: 40px; }
+.live-preview { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; display: grid; gap: 10px; }
+#rules-try-result, #rules-live-examples { display: grid; gap: 10px; }
 
 #rules-image-result { display: grid; gap: 16px; margin: 14px 0 8px; }
 #rules-image-result canvas { display: block; max-width: 100%; height: auto; margin-top: 4px; border: 1px solid var(--line); }
@@ -183,6 +185,8 @@ input[type=checkbox] { width: 22px; height: 22px; min-height: 0; flex: none; acc
 .rules-body .tree ul { margin-left: 6px; padding-left: 20px; border-left: 1px solid var(--line); }
 
 @media (max-width: 1100px) {
+  .live { grid-template-columns: minmax(0, 1fr); }
+  .live-preview { position: static; max-height: none; order: -1; }
   .columns { flex-direction: column; }
   .columns .list { border-right: 0; }
   #detail { flex: none; position: static; align-self: stretch; max-height: none; border-top: 2px solid var(--ink); }

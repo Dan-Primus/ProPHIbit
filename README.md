@@ -86,7 +86,7 @@ There is no override for what Claude fetches, such as files and query results, f
 
 ## Detection rules
 
-Edit them on the website's Rules page, with the `rule-manager` role. Changes are saved as your own draft. Test the draft, then publish it: it applies to everyone from the next check, with no restart. To undo a change, use an old version as a draft and publish it.
+Edit them on the website's Rules page, with the `rule-manager` role. Changes are saved as your own draft. A live preview shows what the draft would mask, and which test examples would newly get through. Test the draft, then publish it: it applies to everyone from the next check, with no restart. To undo a change, use an old version as a draft and publish it.
 
 - **Types:** which kinds of PHI to look for, and the minimum score (cutoff) for each.
 - **Patterns:** custom rules. Nearby words raise the score. Use single words in their base form ("admit", not "admitted"). Very common words such as "see" are ignored, so put those and any phrases in the pattern itself. Every repeat needs a limit of 100 or less, because one slow pattern would hold up everyone's checks.

@@ -135,6 +135,8 @@
         </form>
       </section>
 
+      <div class="live">
+      <div class="live-rules">
       <section><h2>What to look for</h2>
         <p class="quiet">Each finding gets a score from 0 to 1 and is masked if it reaches the cutoff. A higher cutoff means fewer false alarms, but more PHI can get through.</p>
         <div class="scroll"><table><thead><tr><th scope="col">On</th><th scope="col">Type</th><th scope="col">Cutoff</th><th scope="col">Found by</th><th scope="col"></th></tr></thead><tbody id="rules-types"></tbody></table></div>
@@ -155,12 +157,18 @@
             <p class="quiet small">For clinic names and other words Presidio misses.</p></div>
         </div>
       </section>
+      </div>
 
-      <section><h2>Try some text</h2>
-        <form id="rules-try"><label for="rules-try-text">Made-up text</label><textarea id="rules-try-text" rows="3" required maxlength="5000"></textarea><button>Try it</button></form>
-        <div id="rules-try-result" class="pair" aria-live="polite"></div>
+      <section class="live-preview panel" aria-label="Live preview"><h2>Live preview</h2>
+        <p class="quiet small">Updates as you change the rules. Nothing applies to real checks until you publish.</p>
+        <label for="rules-try-text">Made-up text</label>
+        <textarea id="rules-try-text" rows="4" maxlength="5000" spellcheck="false">Patient Maria Lopez, born 03/14/1961, MRN 48213377, lives in San Diego. Call 619-555-0142 or email maria.lopez@example.com.</textarea>
+        <div id="rules-try-result" aria-live="polite"></div>
+        <div id="rules-live-examples"></div>
+        <p id="rules-live-status" class="quiet small" role="status"></p>
         <p class="quiet small">This text isn't logged or kept.</p>
       </section>
+      </div>
 
       <section><h2>Try an image</h2>
         <p class="quiet">Shows what Presidio's own black-out would cover. It uses Presidio's rules, not yours, and is only a trial: ProPHIbit doesn't black out images sent to Claude.</p>

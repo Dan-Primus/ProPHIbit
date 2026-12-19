@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-18.2",
+  "version": "2026-12-18.3",
   "language": "en",
   "types": {
     "PERSON": 0.6,
@@ -53,5 +53,9 @@
     }
   ],
   "always_catch": {},
-  "always_ignore": ["Claude", "Claude Code", "Anthropic"]
+  "always_ignore": [
+    "Claude", "Claude Code", "Anthropic", "ProPHIbit", "Presidio", "Git", "git", "GitHub", "GitLab", "Docker", "docker", "Dockerfile", "Kubernetes", "kubectl", "Helm", "Terraform", "Ansible", "Nginx", "Kestrel",
+    "Python", "PowerShell", "Bash", "JavaScript", "TypeScript", "Node", "npm", "NuGet", "React", "Angular", "Django", "Flask", "Blazor", "Dapper", "Serilog", "Swagger", "Playwright", "Pytest", "Ruff", "ESLint", "Lint",
+    "Postgres", "PostgreSQL", "MySQL", "SQLite", "Redis", "MongoDB", "Elasticsearch", "Azure", "Grafana", "Prometheus", "Jira", "Confluence", "Slack", "Copilot", "Cursor", "VS Code", "Visual Studio", "Vite", "Memcached", "Datadog", "Hangfire", "Vault"
+  ]
 }

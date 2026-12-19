@@ -1,0 +1,210 @@
+{
+  "note": "Made-up data only.",
+  "ordinary": [
+    "Yes, set up Git",
+    "Not now",
+    "Install Docker and restart it",
+    "Is Docker running?",
+    "Use Python instead of PowerShell",
+    "Rewrite this in Rust or Go",
+    "Why is Kubernetes restarting my pod?",
+    "Push it to GitHub",
+    "Open a pull request on GitHub and assign a reviewer",
+    "Add a Redis cache in front of Postgres",
+    "Switch from MySQL to SQL Server",
+    "Deploy to Azure with Terraform",
+    "Use Copilot or Cursor for this file",
+    "Run the Playwright tests in Chrome",
+    "Open it in Visual Studio",
+    "The Angular build fails but React works",
+    "Add Swagger docs to the API",
+    "Convert the Dockerfile to Alpine",
+    "Use Entity Framework or Dapper?",
+    "Ask Presidio to ignore it",
+    "Restart Nginx and check the logs",
+    "rm a.txt",
+    "git commit -m \"Fix login\"",
+    "npm install && npm run build",
+    "dotnet build src/App.sln",
+    "docker compose up -d --build",
+    "kubectl get pods -n staging",
+    "grep -rn \"TODO\" src",
+    "cd src && ls -la",
+    "curl -s http://localhost:8080/health",
+    "pip install -r requirements.txt",
+    "SELECT Id, Name FROM Customers WHERE Id = 42",
+    "var client = new HttpClient();",
+    "def get_user(id): return db.find(id)",
+    "public class OrderService : IOrderService",
+    "error CS1061: 'Order' does not contain a definition for 'Total'",
+    "TypeError: Cannot read properties of undefined (reading 'map')",
+    "Commit 9f3a2c1 broke the build on main",
+    "Version 2.1.353 was released yesterday",
+    "Refactor the Claude prompt builder",
+    "Rename the method to GetPatientById",
+    "Add a Patient table with a foreign key to Visit",
+    "Write a unit test for the MRN validator",
+    "The job ran at 2026-12-18 14:02:11 and took 35 ms",
+    "Process 48291 is using port 5432",
+    "Merge the feature branch into main",
+    "Use Jira to track this and Slack to tell the team",
+    "Add Serilog and write to Seq",
+    "Check the Kestrel limits",
+    "Lint with Ruff and format with Black",
+    "Set up Git hooks for this repo",
+    "Can Docker Desktop run this?",
+    "Yes, go ahead",
+    "Looks good, ship it",
+    "Try again with more logging",
+    "Explain how the Presidio analyzer scores matches",
+    "Why did Claude stop halfway?",
+    "Move the config to YAML",
+    "Use Vite instead of Webpack",
+    "Add Tailwind to the project",
+    "Upgrade to Next.js 15",
+    "Cache it in Memcached",
+    "Run Pester on the scripts",
+    "Deploy with Helm to the Dev cluster",
+    "Send metrics to Datadog",
+    "Open the solution in Rider",
+    "Use Polly for retries",
+    "Mock it with Moq",
+    "Generate the client with NSwag",
+    "Switch the queue to RabbitMQ",
+    "Let's use Kafka for events",
+    "Store secrets in Vault",
+    "Format it with Prettier",
+    "Check Sonar for code smells",
+    "Add a Hangfire job that runs nightly",
+    "chmod +x setup.sh && ./setup.sh",
+    "tail -f /var/log/syslog",
+    "mv old.txt new.txt",
+    "python manage.py migrate",
+    "Write the results to output.csv"
+  ],
+  "phi": [
+    {
+      "text": "Patient John Smith is here",
+      "must_mask": [
+        "John Smith"
+      ]
+    },
+    {
+      "text": "Call Mary Johnson at 212-555-0188",
+      "must_mask": [
+        "Mary Johnson",
+        "212-555-0188"
+      ]
+    },
+    {
+      "text": "Maria Garcia missed her appointment",
+      "must_mask": [
+        "Maria Garcia"
+      ]
+    },
+    {
+      "text": "Please update the chart for Robert Brown",
+      "must_mask": [
+        "Robert Brown"
+      ]
+    },
+    {
+      "text": "Dr. Emily Chen referred him",
+      "must_mask": [
+        "Emily Chen"
+      ]
+    },
+    {
+      "text": "Email jane.doe@example.com about the results",
+      "must_mask": [
+        "jane.doe@example.com"
+      ]
+    },
+    {
+      "text": "Lives at 42 Elm Street, Springfield",
+      "must_mask": [
+        "Springfield"
+      ]
+    },
+    {
+      "text": "DOB: 03/14/1961",
+      "must_mask": [
+        "03/14/1961"
+      ]
+    },
+    {
+      "text": "MRN 84729103",
+      "must_mask": [
+        "84729103"
+      ]
+    },
+    {
+      "text": "SSN 219-09-9999",
+      "must_mask": [
+        "219-09-9999"
+      ]
+    },
+    {
+      "text": "David Jenkins was admitted 03/14/2026",
+      "must_mask": [
+        "David Jenkins",
+        "03/14/2026"
+      ]
+    },
+    {
+      "text": "Ruby Jackson called about her test results",
+      "must_mask": [
+        "Ruby Jackson"
+      ]
+    },
+    {
+      "text": "Jasmine Carter needs a refill",
+      "must_mask": [
+        "Jasmine Carter"
+      ]
+    },
+    {
+      "text": "INSERT INTO Patients VALUES ('Thomas Wright', '1961-03-14')",
+      "must_mask": [
+        "Thomas Wright"
+      ]
+    },
+    {
+      "text": "ERROR: could not bill patient Susan Miller",
+      "must_mask": [
+        "Susan Miller"
+      ]
+    },
+    {
+      "text": "Claude Martin is in room 4",
+      "must_mask": [
+        "Claude Martin"
+      ]
+    },
+    {
+      "text": "Jack Docker was discharged today",
+      "must_mask": [
+        "Jack Docker"
+      ]
+    },
+    {
+      "text": "Fatima Hassan's lab results are back",
+      "must_mask": [
+        "Fatima Hassan"
+      ]
+    },
+    {
+      "text": "Nguyen Van Minh, age 67, has diabetes",
+      "must_mask": [
+        "Nguyen Van Minh"
+      ]
+    },
+    {
+      "text": "{\"patient\": \"Karen White\", \"phone\": \"(212) 555-0147\"}",
+      "must_mask": [
+        "Karen White",
+        "555-0147"
+      ]
+    }
+  ]
+}

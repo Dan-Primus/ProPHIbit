@@ -30,7 +30,9 @@ Edit `src/ProPHIbit.Server/policy.json`, change its `version`, then run `docker 
 
 - `types`: which kinds of PHI to look for, and the minimum score for each.
 - `patterns`: custom rules. `context` words raise the score when they appear nearby. Use single words in their base form ("admit", not "admitted"). Very common words such as "see" are ignored, so put those and any phrases in the pattern itself.
-- `always_catch` and `always_ignore`: word lists.
+- `always_catch` and `always_ignore`: word lists. Ignored words match exactly and only when they stand alone, so "Jack Docker" is still masked. Never add a word that is also a person's name.
+
+After any change, run `.\tests\test-detection.ps1`. It reports false alarms and fails if any made-up identifier in `tests/detection-cases.json` is missed. Add real false alarms to that file, reworded so they hold no real data.
 
 ## API
 

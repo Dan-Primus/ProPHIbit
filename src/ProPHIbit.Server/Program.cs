@@ -14,6 +14,7 @@ builder.Services.AddSingleton<ContentCipher>();
 builder.Services.AddSingleton<Store>();
 builder.Services.AddSingleton<PresidioClient>();
 builder.Services.AddHostedService<RetentionJob>();
+builder.Services.AddSite();
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 4 * 1024 * 1024);
 
 var app = builder.Build();
@@ -21,6 +22,7 @@ var store = app.Services.GetRequiredService<Store>();
 await store.CreateSchemaAsync();
 
 // Commands run on the server itself: add-user <name> [--admin] | disable-user <name> | purge
+// Website accounts: add-site-user <name> <role>... | disable-site-user <name>
 switch (args)
 {
     case ["add-user", var name, .. var rest]:
@@ -30,10 +32,22 @@ switch (args)
         var disabled = await store.DisableUserAsync(name, "server-console");
         Console.WriteLine(disabled ? "Disabled." : "No active user with that name.");
         return disabled ? 0 : 1;
+    case ["add-site-user", var name, .. var roles] when name.Length <= 128 && roles.Length > 0 && roles.All(SiteStore.AllRoles.Contains):
+        Console.WriteLine(await app.Services.GetRequiredService<SiteStore>().SaveUserAsync(name, roles, "server-console"));
+        return 0;
+    case ["add-site-user", ..]:
+        Console.WriteLine($"Use: add-site-user <name> <role>...  Roles: {string.Join(", ", SiteStore.AllRoles)}");
+        return 1;
+    case ["disable-site-user", var name]:
+        var siteDisabled = await app.Services.GetRequiredService<SiteStore>().DisableUserAsync(name, "server-console");
+        Console.WriteLine(siteDisabled ? "Disabled." : "No active website user with that name.");
+        return siteDisabled ? 0 : 1;
     case ["purge"]:
         Console.WriteLine(await store.PurgeAsync("server-console"));
         return 0;
 }
+
+app.MapSite();
 
 app.MapGet("/health", async (PresidioClient presidio, CancellationToken ct) =>
 {

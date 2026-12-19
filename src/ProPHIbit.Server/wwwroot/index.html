@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>ProPHIbit</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+
+<main id="sign-in" hidden>
+  <form id="sign-in-form">
+    <div class="brand"><img src="icon.svg" alt="">ProPHIbit</div>
+    <h1>Sign in</h1>
+    <p>Everything you search, open or reveal is recorded.</p>
+    <label for="name">Name</label>
+    <input id="name" autocomplete="username" required maxlength="128">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required maxlength="200">
+    <button class="primary">Sign in</button>
+    <p id="sign-in-message" class="message" role="alert"></p>
+  </form>
+</main>
+
+<div id="site" hidden>
+  <aside id="menu">
+    <div class="brand"><img src="icon.svg" alt="">ProPHIbit</div>
+    <nav aria-label="Main">
+      <a href="#log" id="nav-log">Log</a>
+      <a href="#audit" id="nav-audit">Audit trail</a>
+    </nav>
+    <div id="who"><b id="who-name"></b><span id="who-roles"></span><button id="sign-out" class="plain">Sign out</button></div>
+  </aside>
+
+  <main id="log" hidden>
+    <form id="log-filters" class="band">
+      <div class="band-title"><h1 id="log-title">Log</h1><span id="log-total"></span></div>
+      <div class="filters">
+        <div class="grow"><label for="text">Search masked text</label><input id="text" type="search" maxlength="200"></div>
+        <div><label for="log-period">Date</label><select id="log-period" class="period"></select></div>
+        <div class="dates" hidden><label for="log-from">From</label><input id="log-from" type="date"></div>
+        <div class="dates" hidden><label for="log-to">To</label><input id="log-to" type="date"></div>
+        <div><label for="user">User</label><select id="user"><option value="">All users</option></select></div>
+        <div><label for="action">Action</label><select id="action">
+          <option value="">All actions</option><option value="masked">Masked</option><option value="blocked">Blocked</option>
+          <option value="allowed">Allowed</option><option value="error">Failed</option></select></div>
+        <div><label for="event">Source</label><select id="event">
+          <option value="">All sources</option><option value="UserPromptSubmit">Prompts</option><option value="SlashCommand">Commands</option>
+          <option value="Attachment">Attachments</option><option value="PostToolUse">Tool results</option><option value="PreToolUse">Tool calls</option></select></div>
+        <button>Search</button>
+      </div>
+    </form>
+    <div class="columns">
+      <section class="list" aria-label="Checks">
+        <div class="scroll"><table>
+          <thead><tr><th scope="col">Time</th><th scope="col">User</th><th scope="col">Source</th><th scope="col">Action</th><th scope="col" class="wide">What Claude saw</th><th scope="col" class="number">Found</th></tr></thead>
+          <tbody id="log-rows"></tbody>
+        </table></div>
+        <p id="log-message" class="message" role="status"></p>
+        <button id="log-older" type="button" hidden>Show older</button>
+      </section>
+      <section id="detail" aria-label="Selected check" aria-live="polite"><p class="quiet">Select a check to see its details.</p></section>
+    </div>
+  </main>
+
+  <main id="audit" hidden>
+    <form id="audit-filters" class="band">
+      <div class="band-title"><h1>Audit trail</h1><span>Who looked at the log, and every change made</span></div>
+      <div class="filters">
+        <div><label for="audit-period">Date</label><select id="audit-period" class="period"></select></div>
+        <div class="dates" hidden><label for="audit-from">From</label><input id="audit-from" type="date"></div>
+        <div class="dates" hidden><label for="audit-to">To</label><input id="audit-to" type="date"></div>
+        <button>Show</button>
+      </div>
+    </form>
+    <section class="list">
+      <div class="scroll"><table>
+        <thead><tr><th scope="col">Time</th><th scope="col">Who</th><th scope="col">What</th><th scope="col" class="wide">Details</th></tr></thead>
+        <tbody id="audit-rows"></tbody>
+      </table></div>
+      <p id="audit-message" class="message" role="status"></p>
+      <button id="audit-older" type="button" hidden>Show older</button>
+    </section>
+  </main>
+</div>
+</body>
+</html>

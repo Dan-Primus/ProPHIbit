@@ -59,3 +59,14 @@ BEGIN
     );
     CREATE CLUSTERED INDEX IX_Originals_At ON dbo.Originals (At);
 END;
+
+-- People who sign in to the website. Separate from dbo.Users, which holds the plugin's tokens.
+IF OBJECT_ID('dbo.SiteUsers') IS NULL
+CREATE TABLE dbo.SiteUsers (
+    Name         nvarchar(128)    NOT NULL PRIMARY KEY,
+    PasswordHash binary(48)       NOT NULL, -- 16-byte salt, 32-byte PBKDF2-SHA256
+    Roles        varchar(100)     NOT NULL,
+    Stamp        uniqueidentifier NOT NULL, -- changing it ends the person's sessions
+    CreatedAt    datetime2(3)     NOT NULL DEFAULT SYSUTCDATETIME(),
+    DisabledAt   datetime2(3)     NULL
+);

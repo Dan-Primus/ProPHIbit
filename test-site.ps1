@@ -1,0 +1,123 @@
+# End-to-end test of the website's sign-in, roles and audit trail. Made-up data only.
+# Run it on the server's own PC, against a lab server: it creates temporary accounts, adds log entries,
+# and disables the accounts when it finishes.
+param([string]$Url = 'http://127.0.0.1:5080')
+$script:failed = 0
+$id = [Guid]::NewGuid().ToString('N').Substring(0, 8)
+$names = @{ viewer = "test-viewer-$id"; investigator = "test-investigator-$id"; administrator = "test-administrator-$id"; plugin = "test-plugin-$id" }
+
+function Invoke-Server { docker compose exec -T api dotnet ProPHIbit.Server.dll @args }
+
+function Test-That([string]$Name, [bool]$Ok, $Detail) {
+    if ($Ok) { Write-Host "  ok    $Name" -ForegroundColor Green }
+    else { $script:failed++; Write-Host "  FAIL  $Name  $($Detail | ConvertTo-Json -Compress -Depth 5)" -ForegroundColor Red }
+}
+
+function Invoke-Site([string]$Path, $Body, $Session, [hashtable]$Headers = @{ 'X-ProPHIbit' = '1' }) {
+    $request = @{ Uri = "$Url/$Path"; Method = 'GET'; UseBasicParsing = $true; TimeoutSec = 30; Headers = $Headers }
+    if ($Session) { $request.WebSession = $Session }
+    if ($null -ne $Body) {
+        $request.Method = 'POST'; $request.ContentType = 'application/json; charset=utf-8'
+        $request.Body = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json $Body -Compress))
+    }
+    try {
+        $r = Invoke-WebRequest @request
+        $data = $null
+        if ($r.Content) { $data = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json }
+        return @{ Status = [int]$r.StatusCode; Data = $data; Headers = $r.Headers }
+    } catch {
+        if (-not $_.Exception.Response) { throw }
+        return @{ Status = [int]$_.Exception.Response.StatusCode }
+    }
+}
+
+function Connect-Site([string]$Name, [string]$Password) {
+    $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $r = Invoke-Site 'site/sign-in' @{ name = $Name; password = $Password } $session
+    return @{ Session = $session; Status = $r.Status; Headers = $r.Headers }
+}
+
+Push-Location $PSScriptRoot
+try {
+    $token = Invoke-Server add-user $names.plugin
+    $passwords = @{}
+    foreach ($role in 'viewer', 'investigator', 'administrator') { $passwords[$role] = Invoke-Server add-site-user $names[$role] $role }
+
+    # A check to look at
+    $word = "zebra$id"
+    $check = Invoke-Site 'v1/check' @{ event = 'UserPromptSubmit'; content = "$word Patient John Smith, phone 212-555-0147" } $null @{ Authorization = "Bearer $token" }
+    $checkId = $check.Data.check_id
+    Test-That 'sample check was masked' ($check.Data.action -eq 'mask') $check
+
+    Write-Host 'Without signing in'
+    foreach ($path in 'site/me', 'site/log/users', "site/log/checks/$checkId") { Test-That "$path is refused" ((Invoke-Site $path).Status -eq 401) }
+    Test-That 'search is refused' ((Invoke-Site 'site/log/search' @{}).Status -eq 401)
+    Test-That 'reveal is refused' ((Invoke-Site "site/log/checks/$checkId/reveal" @{ reason = 'a long enough reason' }).Status -eq 401)
+    Test-That 'audit trail is refused' ((Invoke-Site 'site/audit' @{}).Status -eq 401)
+    Test-That 'a plugin token is refused' ((Invoke-Site 'site/me' $null $null @{ 'X-ProPHIbit' = '1'; Authorization = "Bearer $token" }).Status -eq 401)
+    Test-That 'wrong password is refused' ((Connect-Site $names.viewer 'wrong').Status -eq 401)
+    Test-That 'unknown name is refused' ((Connect-Site "nobody-$id" 'wrong').Status -eq 401)
+
+    Write-Host 'Viewer'
+    $viewer = Connect-Site $names.viewer $passwords.viewer
+    Test-That 'signs in' ($viewer.Status -eq 200) $viewer.Status
+    $cookie = "$($viewer.Headers['Set-Cookie'])"
+    Test-That 'cookie is hidden from scripts and other sites' ($cookie -match 'httponly' -and $cookie -match 'samesite=strict')
+    # A fresh session: PowerShell's sessions resend headers from earlier calls.
+    $bare = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $bare.Cookies.Add($viewer.Session.Cookies.GetCookies($Url))
+    Test-That 'a call without the page header is refused' ((Invoke-Site 'site/me' $null $bare @{}).Status -eq 400)
+    $r = Invoke-Site 'site/log/search' @{ text = $word } $viewer.Session
+    Test-That 'finds the check' (@($r.Data.rows).Count -eq 1 -and $r.Data.rows[0].check_id -eq $checkId -and $r.Data.rows[0].found -eq 2) $r
+    Test-That 'search shows no PHI' ($r.Data.rows[0].preview -and $r.Data.rows[0].preview -notmatch 'Smith|0147') $r
+    Test-That 'responses are not stored by the browser' ("$($r.Headers['Cache-Control'])" -eq 'no-store')
+    Test-That '% is an ordinary character' (@((Invoke-Site 'site/log/search' @{ text = "zebra%$($id.Substring(4))" } $viewer.Session).Data.rows).Count -eq 0)
+    $r = Invoke-Site "site/log/checks/$checkId" $null $viewer.Session
+    Test-That 'opens the check, masked' ($r.Status -eq 200 -and $r.Data.masked_content -match '<PERSON>' -and $r.Data.masked_content -notmatch 'Smith|0147') $r
+    Test-That 'cannot reveal' ((Invoke-Site "site/log/checks/$checkId/reveal" @{ reason = 'a long enough reason' } $viewer.Session).Status -eq 403)
+    Test-That 'cannot read the audit trail' ((Invoke-Site 'site/audit' @{} $viewer.Session).Status -eq 403)
+
+    Write-Host 'Investigator'
+    $investigator = Connect-Site $names.investigator $passwords.investigator
+    Test-That 'needs a reason' ((Invoke-Site "site/log/checks/$checkId/reveal" @{ reason = '   short   ' } $investigator.Session).Status -eq 400)
+    $r = Invoke-Site "site/log/checks/$checkId/reveal" @{ reason = 'Complaint about patient John Smith' } $investigator.Session
+    Test-That 'reveals the original' ($r.Data.content -eq "$word Patient John Smith, phone 212-555-0147") $r.Status
+    Test-That 'an unknown check is not found' ((Invoke-Site "site/log/checks/$([Guid]::NewGuid())/reveal" @{ reason = 'a long enough reason' } $investigator.Session).Status -eq 404)
+    Test-That 'cannot read the audit trail' ((Invoke-Site 'site/audit' @{} $investigator.Session).Status -eq 403)
+
+    Write-Host 'Paging'
+    1..55 | ForEach-Object { $null = Invoke-Site 'v1/check' @{ event = 'PreToolUse'; content = "page$id $_" } $null @{ Authorization = "Bearer $token" } }
+    $first = Invoke-Site 'site/log/search' @{ text = "page$id" } $viewer.Session
+    $last = $first.Data.rows[-1]
+    $second = Invoke-Site 'site/log/search' @{ text = "page$id"; before_at = $last.at; before_id = $last.check_id } $viewer.Session
+    $all = @($first.Data.rows) + @($second.Data.rows) | ForEach-Object { $_.check_id } | Sort-Object -Unique
+    Test-That 'older pages skip and repeat nothing' (@($first.Data.rows).Count -eq 50 -and $first.Data.has_more -and @($second.Data.rows).Count -eq 5 -and $all.Count -eq 55) @(@($first.Data.rows).Count, @($second.Data.rows).Count, $all.Count)
+
+    Write-Host 'Administrator'
+    $admin = Connect-Site $names.administrator $passwords.administrator
+    Test-That 'cannot search the log' ((Invoke-Site 'site/log/search' @{} $admin.Session).Status -eq 403)
+    Test-That 'cannot open a check' ((Invoke-Site "site/log/checks/$checkId" $null $admin.Session).Status -eq 403)
+    $audit = (Invoke-Site 'site/audit' @{} $admin.Session).Data.rows
+    foreach ($expected in @($names.viewer, 'sign_in_failed'), @($names.viewer, 'signed_in'), @($names.viewer, 'log_searched'), @($names.viewer, 'record_opened'), @($names.investigator, 'original_revealed')) {
+        Test-That "audit trail has $($expected[1])" (@($audit | Where-Object { $_.actor -eq $expected[0] -and $_.action -eq $expected[1] }).Count -ge 1)
+    }
+    $reveal = $audit | Where-Object { $_.actor -eq $names.investigator -and $_.action -eq 'original_revealed' }
+    Test-That 'the reason is recorded, with the name masked' ($reveal.detail -match $checkId -and $reveal.detail -match 'Complaint' -and $reveal.detail -notmatch 'Smith') $reveal
+
+    Write-Host 'Ending access'
+    $copied = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $copied.Cookies.Add($viewer.Session.Cookies.GetCookies($Url))
+    $null = Invoke-Site 'site/sign-out' @{} $viewer.Session
+    Test-That 'a copied cookie stops working after sign-out' ((Invoke-Site 'site/me' $null $copied).Status -eq 401)
+    $null = Invoke-Server disable-site-user $names.investigator
+    Test-That 'a disabled account loses access at once' ((Invoke-Site 'site/me' $null $investigator.Session).Status -eq 401)
+    Test-That 'a disabled account cannot sign in' ((Connect-Site $names.investigator $passwords.investigator).Status -eq 401)
+    $statuses = 1..12 | ForEach-Object { (Connect-Site "nobody-$id" 'wrong').Status }
+    Test-That 'repeated sign-in attempts are cut off' ($statuses -contains 429) $statuses
+} finally {
+    foreach ($role in 'viewer', 'investigator', 'administrator') { $null = Invoke-Server disable-site-user $names[$role] }
+    $null = Invoke-Server disable-user $names.plugin
+    Pop-Location
+}
+if ($script:failed) { Write-Host "$script:failed failed" -ForegroundColor Red; exit 1 }
+Write-Host 'All passed' -ForegroundColor Green

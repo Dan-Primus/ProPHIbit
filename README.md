@@ -2,7 +2,7 @@
 
 Keeps PHI out of Claude Code. See [docs/architecture.md](docs/architecture.md) for the design.
 
-**Status:** the server and plugin work in the lab. Use made-up data only. See the known gaps in the design before considering real PHI.
+**Status:** the server, plugin and log viewer work in the lab. Use made-up data only. See the known gaps in the design before considering real PHI.
 
 ## Run the server
 
@@ -15,6 +15,22 @@ Keeps PHI out of Claude Code. See [docs/architecture.md](docs/architecture.md) f
 Other server commands: `disable-user <name>` and `purge`.
 
 Back up `PROPHIBIT_DATA_KEY`. Without it, stored originals can't be read.
+
+## Log viewer
+
+Open the server's address in a browser: `http://127.0.0.1:5080` in the lab. Accounts are separate from plugin tokens and are made on the server:
+
+`docker compose exec api dotnet ProPHIbit.Server.dll add-site-user <name> <role>...`
+
+This prints a generated password once. Save it in a password manager. Running it again replaces the password and roles and ends the person's sessions. `disable-site-user <name>` removes access at once.
+
+| Role | Can do |
+|---|---|
+| `viewer` | Search the log and see masked text |
+| `investigator` | Also reveal an original, after giving a reason |
+| `administrator` | Read the audit trail. Can't see the log without one of the other roles. |
+
+Run `.\test-site.ps1` after changing it. It makes temporary accounts, adds log entries and disables the accounts when done.
 
 ## Plugin
 
